@@ -23,6 +23,8 @@ export interface Host {
 
 const money = (n: number) => `${n < 0 ? '−' : ''}$\u00a0${Math.abs(Math.round(n)).toLocaleString('de-DE')}`;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+/** Merkt sich, ob die Baubreite eingeblendet ist. */
+const PLOT_KEY = 'mein-turm-baubreite';
 const SPEEDS = [0, 1, 2, 4];
 const TABS: Record<string, BuildType[]> = {
   Räume: ['office', 'condo', 'food', 'hotel', 'shop', 'restaurant', 'cinema', 'party', 'observatory'],
@@ -62,7 +64,9 @@ export class UI {
   sheet: Sheet = 'none';
   private el: Record<'top' | 'chips' | 'nav' | 'sheet' | 'modal', HTMLElement>;
   private box: HTMLElement;
+  private tools: HTMLElement;
   private heatBtn: HTMLElement;
+  private plotBtn: HTMLElement;
   private motion: SheetMotion;
   private shown: Sheet = 'none';
   private html = new Map<string, string>();
@@ -74,11 +78,15 @@ export class UI {
   private pressed = false;
 
   constructor(private h: Host, root: HTMLElement) {
-    root.innerHTML = '<button id="top" data-a="tower" aria-label="Turm und Einstellungen"></button><div id="chips" aria-live="polite"></div><nav id="nav"></nav><button id="heat" data-a="heat" aria-pressed="false" aria-label="Stress-Ansicht"></button><section id="box" class="sheet" hidden><div class="grab"></div><div id="sheet"></div></section><div id="modal" hidden></div>';
+    root.innerHTML = '<button id="top" data-a="tower" aria-label="Turm und Einstellungen"></button><div id="chips" aria-live="polite"></div><nav id="nav"></nav><div id="tools"><button id="plot" data-a="plot" aria-label="Baubreite anzeigen"></button><button id="heat" data-a="heat" aria-pressed="false" aria-label="Stress-Ansicht"></button></div><section id="box" class="sheet" hidden><div class="grab"></div><div id="sheet"></div></section><div id="modal" hidden></div>';
     const q = (id: string) => root.querySelector<HTMLElement>(`#${id}`)!;
     this.el = { top: q('top'), chips: q('chips'), nav: q('nav'), sheet: q('sheet'), modal: q('modal') };
     q('heat').innerHTML = icon.eye;
+    q('plot').innerHTML = icon.width;
+    this.tools = q('tools');
     this.heatBtn = q('heat');
+    this.plotBtn = q('plot');
+    try { this.h.view.showPlot = localStorage.getItem(PLOT_KEY) !== 'aus'; } catch { /* dann bleibt sie an */ }
     this.box = q('box');
     this.motion = new SheetMotion(this.box, this.el.sheet, () => { this.h.sound.play('swish'); this.open('none'); });
     root.addEventListener('pointerdown', () => (this.pressed = true));
@@ -104,6 +112,7 @@ export class UI {
       case 'tower': this.open(this.sheet === 'tower' ? 'none' : 'tower'); break;
       case 'speed': this.h.setSpeed(SPEEDS[(SPEEDS.indexOf(this.h.speed) + 1) % SPEEDS.length]); break;
       case 'heat': view.heat = !view.heat; break;
+      case 'plot': this.togglePlot(); break;
       case 'tab': this.tab = v; break;
       case 'pick': this.startPlacing(v as BuildType); break;
       case 'place': this.place(); break;
@@ -169,6 +178,19 @@ export class UI {
         break;
     }
     this.render(true);
+  }
+
+  private togglePlot() {
+    const { sim, view } = this.h;
+    view.showPlot = !view.showPlot;
+    try { localStorage.setItem(PLOT_KEY, view.showPlot ? 'an' : 'aus'); } catch { /* gilt dann nur bis zum Schließen */ }
+    const { l, r } = sim.plot;
+    const base = sim.state.floors[0];
+    const [left, right] = [base.l - l, r - base.r];
+    this.alert = {
+      html: `<span>${!view.showPlot ? 'Baubreite ausgeblendet' : left + right ? `Baubreite: noch <b>${left}</b> Felder links, <b>${right}</b> rechts frei` : 'Baubreite: Der Bauplatz ist voll ausgebaut'}</span>`,
+      until: performance.now() + (view.showPlot ? 4500 : 1800),
+    };
   }
 
   open(s: Sheet) {
@@ -329,11 +351,17 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
     const { fire, bomb } = s;
     const urgent = `${fire?.units.length ? `<button class="chip hot" data-a="fireZone">${icon.fire}<span>${fire.units.length === 1 ? 'Ein Raum brennt' : `${fire.units.length} Räume brennen`}${fire.help ? ', Feuerwehr kommt' : ''}</span></button>` : ''}${bomb ? `<button class="chip hot" data-a="bombZone">${icon.bomb}<span>Koffer: Etage ${bomb.lo} bis ${bomb.hi}</span><span class="n">bis ${clockText(bomb.until)}</span></button>` : ''}`;
     this.put('chips', quiet ? `${urgent}<button class="chip" data-a="nav" data-v="mission">${icon.mission}<span>${m.title}</span><span class="n">${m.value} / ${m.goal}</span></button>${this.alert ? `<button class="chip" data-a="alert">${this.alert.html}</button>` : ''}${view.heat ? '<div class="chip"><span>Stress: <b class="good">✓ wenig</b> · <b class="warn">! mittel</b> · <b class="bad">!! hoch</b></span></div>' : ''}` : '');
+    this.tools.hidden = !quiet;
     this.heatBtn.hidden = this.sheet !== 'none';
+    this.plotBtn.setAttribute('aria-pressed', String(view.showPlot));
     this.heatBtn.setAttribute('aria-pressed', String(view.heat));
 
     const sp = { 0: icon.pause, 1: icon.s1, 2: icon.s2, 4: icon.s4 }[speed]!;
-    this.put('nav', `<button class="main" data-a="nav" data-v="build">${icon.build}Bauen</button><button data-a="nav" data-v="mission">${icon.mission}Auftrag</button><button data-a="nav" data-v="money">${icon.money}Finanzen</button><button class="${speed ? '' : 'paused'}" data-a="speed">${sp}${speed ? `Tempo ${speed}×` : 'Pause'}</button>`);
+    // Die Leiste bleibt immer sichtbar, damit man zwischen den Menüs wechseln kann.
+    const at = this.sheet === 'none' || this.sheet === 'place' ? 'build' : this.sheet;
+    const nav = (v: 'build' | 'mission' | 'money', n: string) => `<button class="${at === v ? 'on' : ''}" data-a="nav" data-v="${v}" aria-expanded="${this.sheet === v}">${icon[v]}${n}</button>`;
+    this.el.nav.classList.toggle('docked', this.sheet !== 'none');
+    this.put('nav', `${nav('build', 'Bauen')}${nav('mission', 'Auftrag')}${nav('money', 'Finanzen')}<button class="${speed ? '' : 'paused'}" data-a="speed">${sp}${speed ? `Tempo ${speed}×` : 'Pause'}</button>`);
 
     const body = this.sheetHtml();
     if (!(body && this.sheet === 'import' && this.html.get('sheet') === body) && body) this.put('sheet', body);
@@ -346,6 +374,7 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
 
     view.insets.top = 110;
     view.insets.bottom = body ? Math.min(this.box.offsetHeight, innerHeight * 0.7) : 100;
+    this.tools.style.bottom = body ? `${this.box.offsetHeight + 12}px` : '';
   }
   /** Während das Menü dem Finger folgt, bekommt es den Vorrang vor der Spielgrafik. */
   get dragging() { return this.motion.dragging; }

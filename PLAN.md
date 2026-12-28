@@ -79,7 +79,13 @@ Feuer, Bombendrohung, Schatzfunde, großes Finale im 100. Stock, dazu eigene Ide
 - **Ratgeber:** nennt die wichtigsten Bremsen und springt zur Stelle.
 - **Leichterer Anfang** nach dem Test von Etappe 3: 200 statt 300 Bewohner für den 2. Stern (danach 400 und 700), und Mieter sind mit 1 und 2 Sternen geduldiger. Vorher schafften Testspieler mit zu wenig Kabinen den 2. Stern oft nie.
 
-### 5. Feinschliff und Desktop
+Nach dem Test von Etappe 4 geändert:
+
+- Die Menüleiste bleibt bei offenem Menü sichtbar, man wechselt direkt zwischen den Punkten.
+- Am linken Rand läuft ein durchsichtiger Streifen mit den Etagennummern mit. Beim Bauen und Antippen leuchtet die Etage dort blau.
+- Ein Knopf blendet die Baubreite ein und aus (heller Bereich, rot-weiße Linien, Pfosten).
+
+### 5. Feinschliff und Desktop (wartet, erst wird das Bestehende verbessert)
 Balance, Barrierefreiheit, Desktop-Layout mit Maus und Tastatur.
 
 ## Eigene Ideen (zur Auswahl)

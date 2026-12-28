@@ -8,6 +8,9 @@ import { heightOf, isLiftType, type Placement, type Sim } from '../sim/sim';
 import type { Person, Unit } from '../sim/types';
 import { createArt, FLOOR, SKY_H, SLAB, TILE, type Art } from './art';
 
+/** Breite des Streifens mit den Etagennummern */
+const RULER_W = 30;
+
 export interface Ghost { type: BuildType; f: number; x: number; check: Placement }
 export type Pick = { k: 'unit' | 'shaft' | 'stairs'; id: number } | null;
 
@@ -29,6 +32,8 @@ export class View {
   ghost: Ghost | null = null;
   /** Stress-Ansicht */
   heat = false;
+  /** Grenzen des Bauplatzes einblenden */
+  showPlot = true;
 
   private world = new Container();
   private skies: Record<'dawn' | 'day' | 'dusk' | 'night', TilingSprite> = {} as never;
@@ -49,6 +54,13 @@ export class View {
   private heatSigns = new Container();
   private danger = new Container();
   private sparks = new Graphics();
+  private plotFill = new Graphics();
+  private plotEdge = new Graphics();
+  private plotKey = '';
+  private fences: Sprite[] = [];
+  private ruler = new Container();
+  private rulerBack = new Graphics();
+  private numbers = new Map<number, Text>();
   private overlay = new Graphics();
   private ghostBox = new Container();
   private pops: { t: Text; life: number }[] = [];
@@ -101,8 +113,9 @@ export class View {
     deep.scale.set(2400, 900);
     this.world.addChild(deep, this.earth);
     this.halos.blendMode = 'add';
-    this.world.addChild(this.static, this.halos, this.cars, this.folk, this.marks, this.danger, this.heatFill, this.heatSigns, this.overlay, this.ghostBox, this.popLayer);
-    stage.addChild(this.sparks);
+    this.world.addChild(this.plotFill, this.static, this.halos, this.cars, this.folk, this.marks, this.danger, this.heatFill, this.heatSigns, this.plotEdge, this.overlay, this.ghostBox, this.popLayer);
+    this.ruler.addChild(this.rulerBack);
+    stage.addChild(this.sparks, this.ruler);
     this.app.ticker.add((t) => this.update(t.deltaMS));
   }
 
@@ -257,8 +270,7 @@ export class View {
     // Zaunpfosten zeigen, wo der Bauplatz endet
     const { l, r } = this.sim.plot;
     for (const x of [l * TILE - 48, l * TILE - 84, l * TILE - 130, r * TILE + 26, r * TILE + 62, r * TILE + 116]) add(a.tree, x, -23);
-    add(a.fence, l * TILE - 7, -19);
-    add(a.fence, r * TILE, -19);
+    this.fences = [add(a.fence, l * TILE - 7, -19), add(a.fence, r * TILE, -19)];
     const taken = (f: number, x: number) => units.some((u) => f >= u.f && f < u.f + heightOf(u.type) && x >= u.x && x < u.x + u.w);
     under.forEach((fl, i) => {
       const f = -1 - i;
@@ -429,6 +441,8 @@ export class View {
     this.hideRest(this.marks, mi);
     if (this.frame % 600 === 0) this.smooth.clear();
 
+    this.drawPlot();
+    this.drawRuler();
     this.drawDanger();
     this.drawFireworks(hour, w, h);
     this.drawHeat();
@@ -441,6 +455,63 @@ export class View {
       p.t.destroy();
       return false;
     });
+  }
+
+  /** Bebaubare Fläche: heller Bereich hinter dem Turm, rot-weiße Linien an den Rändern */
+  private drawPlot() {
+    for (const f of this.fences) f.visible = this.showPlot;
+    this.plotFill.visible = this.plotEdge.visible = this.showPlot;
+    const { l, r } = this.sim.plot;
+    const { maxFloor, depth } = this.sim;
+    // Weit herausgezoomt werden die Linien dicker, damit man sie noch sieht.
+    const t = Math.max(2, Math.round(2.5 / this.cam.z));
+    const key = `${l},${r},${maxFloor},${depth},${t}`;
+    if (!this.showPlot || key === this.plotKey) return;
+    this.plotKey = key;
+    const top = -(maxFloor + 1) * FLOOR;
+    const low = depth * FLOOR;
+    this.plotFill.clear().rect(l * TILE, top, (r - l) * TILE, low - top).fill({ color: 0xbfe4ff, alpha: 0.16 });
+    const g = this.plotEdge.clear();
+    const dash = FLOOR / 2;
+    for (const odd of [0, 1]) {
+      for (let y = top, i = 0; y < low; y += dash, i++) if (i % 2 === odd) for (const x of [l * TILE - t, r * TILE]) g.rect(x, y, t, dash);
+      for (let x = l * TILE, i = 0; x < r * TILE; x += dash, i++) if (i % 2 === odd) g.rect(x, top - t, Math.min(dash, r * TILE - x), t);
+      g.fill({ color: odd ? 0xff4a5a : 0xffffff, alpha: 0.9 });
+    }
+  }
+
+  /** Etagennummern am linken Rand. Sie laufen beim Schieben und Zoomen mit. */
+  private drawRuler() {
+    const { h } = this.size;
+    const { state, maxFloor, depth } = this.sim;
+    const row = FLOOR * this.cam.z;
+    const step = row >= 17 ? 1 : 5;
+    const y = (f: number) => this.toScreen(0, -(f + 0.5) * FLOOR).y;
+    const g = this.rulerBack.clear().rect(0, 0, RULER_W, h).fill({ color: 0x0c0b2b, alpha: 0.62 });
+    // Beim Bauen und Antippen leuchten die betroffenen Etagen.
+    const gh = this.ghost;
+    const unit = this.selected?.k === 'unit' ? this.sim.unit(this.selected.id) : undefined;
+    const lift = this.selected?.k === 'shaft' ? this.sim.shaft(this.selected.id) : undefined;
+    const mark = gh ? [gh.check.lo, Math.max(gh.check.hi, gh.check.lo)] : unit ? [unit.f, unit.f + heightOf(unit.type) - 1] : lift ? [lift.lo, lift.hi] : null;
+    if (mark) g.rect(0, y(mark[1]) - row / 2, RULER_W, (mark[1] - mark[0] + 1) * row).fill({ color: 0x2f5dee });
+    for (const t of this.numbers.values()) t.visible = false;
+    for (let f = -depth; f <= maxFloor; f++) {
+      const py = y(f);
+      if (py < -10 || py > h + 10) continue;
+      const built = f < 0 ? -f <= state.under.length : f < state.floors.length;
+      const named = f % step === 0 || (mark && !isLiftType(gh?.type ?? 'office') && f === mark[0] && mark[0] === mark[1]);
+      if (!named) { g.rect(RULER_W - 6, Math.round(py), 4, 1).fill({ color: 0xffffff, alpha: built ? 0.5 : 0.25 }); continue; }
+      let t = this.numbers.get(f);
+      if (!t) {
+        t = new Text({ text: f === 0 ? 'L' : f < 0 ? `U${-f}` : `${f}`, style: { fontFamily: 'Outfit, sans-serif', fontWeight: '600', fontSize: 14, fill: f && f % 10 === 0 ? 0xffd98a : 0xffffff } });
+        t.anchor.set(0.5);
+        this.ruler.addChild(t);
+        this.numbers.set(f, t);
+      }
+      t.visible = true;
+      t.alpha = built || (mark && f >= mark[0] && f <= mark[1]) ? 1 : 0.75;
+      t.position.set(RULER_W / 2, Math.round(py));
+    }
   }
 
   /** Flammen und der gesuchte Koffer */
