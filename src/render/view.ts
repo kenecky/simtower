@@ -1,7 +1,7 @@
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { hourOf } from '../sim/clock';
-import { CAR_CAPACITY, DEFS, ESC_TICKS, MAX_FLOOR, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
+import { CAR_CAPACITY, DEFS, ESC_TICKS, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
 import type { Placement, Sim } from '../sim/sim';
 import type { Person, Unit } from '../sim/types';
 import { createArt, FLOOR, SKY_H, SLAB, TILE, type Art } from './art';
@@ -23,7 +23,6 @@ export class View {
   cam = { x: 192, y: -90, z: 1.6 };
   /** Höhe der Menüs oben und unten, damit die Mitte wirklich sichtbar ist */
   insets = { top: 150, bottom: 120 };
-  private inset = { top: 150, bottom: 120 };
   selected: Pick = null;
   ghost: Ghost | null = null;
   /** Stress-Ansicht */
@@ -81,27 +80,22 @@ export class View {
       stage.addChild(c);
     }
     stage.addChild(this.world);
-    const row = (t: Texture) => [0, 1].map((i) => {
+    const row = (t: Texture) => [0, 1, 2].map((i) => {
       const s = new Sprite(t);
-      s.position.set(WORLD_L - 160 + i * 640, -120);
+      s.position.set(WORLD_L - 800 + i * 640, -120);
       this.world.addChild(s);
       return s;
     });
     this.back = row(a.skylineBack);
     this.front = row(a.skylineFront);
     this.lights = row(a.skylineLights);
-    this.earth = new TilingSprite({ texture: a.ground, width: 1600, height: 96 });
-    this.earth.position.set(WORLD_L - 500, 0);
+    this.earth = new TilingSprite({ texture: a.ground, width: 2400, height: 96 });
+    this.earth.position.set(WORLD_L - 800, 0);
     const deep = new Sprite(a.pixel);
     deep.tint = 0x2a2140;
-    deep.position.set(WORLD_L - 500, 95);
-    deep.scale.set(1600, 900);
+    deep.position.set(WORLD_L - 800, 95);
+    deep.scale.set(2400, 900);
     this.world.addChild(deep, this.earth);
-    for (const x of [-196, -160, -118, 494, 530, 584]) {
-      const t = new Sprite(a.tree);
-      t.position.set(x, -23);
-      this.world.addChild(t);
-    }
     this.halos.blendMode = 'add';
     this.world.addChild(this.static, this.halos, this.cars, this.folk, this.marks, this.heatFill, this.heatSigns, this.overlay, this.ghostBox, this.popLayer);
     this.app.ticker.add((t) => this.update(t.deltaMS));
@@ -117,7 +111,8 @@ export class View {
   // ───────────── Kamera
 
   private get size() { return { w: this.app.screen.width, h: this.app.screen.height }; }
-  private centerY() { return (this.inset.top + this.size.h - this.inset.bottom) / 2; }
+  /** Die Mitte hängt nicht von offenen Menüs ab, damit der Turm beim Schließen stehen bleibt. */
+  private centerY() { return (110 + this.size.h - 100) / 2; }
   toWorld(sx: number, sy: number) {
     return { x: (sx - this.size.w / 2) / this.cam.z + this.cam.x, y: (sy - this.centerY()) / this.cam.z + this.cam.y };
   }
@@ -126,30 +121,57 @@ export class View {
   }
   pan(dx: number, dy: number) {
     this.flight = null;
+    const { x, y } = this.cam;
     this.cam.x -= dx / this.cam.z;
     this.cam.y -= dy / this.cam.z;
-    this.clamp();
+    this.clampFrom(x, y);
   }
   zoomAt(sx: number, sy: number, factor: number) {
     this.flight = null;
     const a = this.toWorld(sx, sy);
+    const { x, y } = this.cam;
     this.cam.z = Math.max(0.6, Math.min(4, this.cam.z * factor));
     const b = this.toWorld(sx, sy);
     this.cam.x += a.x - b.x;
     this.cam.y += a.y - b.y;
-    this.clamp();
+    this.clampFrom(x, y);
   }
-  private clamp() {
+  private bounds(z = this.cam.z) {
+    const { l, r } = this.sim.plot;
     // Unten bleibt nur ein schmaler Streifen Erde sichtbar, oben etwas Platz zum Weiterbauen.
-    const half = (this.size.h - this.inset.top - this.inset.bottom) / 2 / this.cam.z;
-    const low = 26 - half;
-    const top = -Math.min(MAX_FLOOR + 3, this.sim.state.floors.length + 4) * FLOOR + half * 0.6;
-    this.cam.x = Math.max(this.sim.plot.l * TILE - 40, Math.min(this.sim.plot.r * TILE + 40, this.cam.x));
-    this.cam.y = Math.max(Math.min(top, low), Math.min(low, this.cam.y));
+    const low = this.sim.depth * FLOOR + 26 - (this.size.h - this.insets.bottom - this.centerY()) / z;
+    const half = (this.centerY() - 110) / z;
+    const top = -(Math.min(this.sim.maxFloor + 3, this.sim.state.floors.length + 4)) * FLOOR + half * 0.6;
+    return { x0: l * TILE - 40, x1: r * TILE + 40, y0: Math.min(top, low), y1: low };
+  }
+  /** Begrenzt nur die Bewegung selbst. Steht die Ansicht schon außerhalb, wird sie nie zurückgezogen. */
+  private clampFrom(ox: number, oy: number) {
+    const b = this.bounds();
+    this.cam.x = Math.max(Math.min(b.x0, ox), Math.min(Math.max(b.x1, ox), this.cam.x));
+    this.cam.y = Math.max(Math.min(b.y0, oy), Math.min(Math.max(b.y1, oy), this.cam.y));
+  }
+  /** Startansicht: Lobby unten im Bild */
+  home() {
+    this.flight = null;
+    this.insets.bottom = 100;
+    this.cam = { x: 192, y: this.bounds(1.6).y1 + this.sim.depth * -FLOOR, z: 1.6 };
+  }
+  /** Hält eine laufende Fahrt an, z. B. weil das Menü geschlossen wird. */
+  halt() { this.flight = null; }
+  /** Bewegt die Ansicht nur, wenn die Stelle verdeckt oder außerhalb ist. */
+  reveal(f: number, x: number) {
+    const p = this.toScreen(x * TILE, -(f + 0.5) * FLOOR);
+    const m = FLOOR * this.cam.z;
+    if (p.x > 30 && p.x < this.size.w - 30 && p.y > 110 + m && p.y < this.size.h - this.insets.bottom - m) return;
+    this.flyTo(f, x, this.cam.z);
   }
   /** Fährt sanft zu einer Stelle im Turm. */
   flyTo(f: number, x: number, z = Math.max(2, this.cam.z)) {
-    this.flight = { x: x * TILE, y: -(f + 0.5) * FLOOR, z };
+    // Ziel ist die Mitte des freien Bereichs über dem Menü.
+    const free = (110 + this.size.h - this.insets.bottom) / 2;
+    const b = this.bounds(z);
+    const y = -(f + 0.5) * FLOOR + (this.centerY() - free) / z;
+    this.flight = { x: x * TILE, y: Math.max(b.y0, Math.min(b.y1, y)), z };
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) { Object.assign(this.cam, this.flight); this.flight = null; }
   }
 
@@ -227,6 +249,11 @@ export class View {
       this.static.addChild(s);
       return s;
     };
+    // Zaunpfosten zeigen, wo der Bauplatz endet
+    const { l, r } = this.sim.plot;
+    for (const x of [l * TILE - 48, l * TILE - 84, l * TILE - 130, r * TILE + 26, r * TILE + 62, r * TILE + 116]) add(a.tree, x, -23);
+    add(a.fence, l * TILE - 7, -19);
+    add(a.fence, r * TILE, -19);
     floors.forEach((fl, f) => {
       const slab = add(a.pixel, fl.l * TILE - 1, floorY(f) - SLAB);
       slab.scale.set((fl.r - fl.l) * TILE + 2, SLAB);
@@ -266,23 +293,14 @@ export class View {
     const st = this.sim.state;
     if (this.seenVersion !== this.sim.version) { this.seenVersion = this.sim.version; this.rebuildStatic(); }
     const { w, h } = this.size;
-    // Geht ein Menü auf oder zu, gleitet die Ansicht mit, statt zu springen.
-    for (const k of ['top', 'bottom'] as const) {
-      const d = this.insets[k] - this.inset[k];
-      this.inset[k] = Math.abs(d) < 0.5 ? this.insets[k] : this.inset[k] + d * (1 - Math.pow(0.0005, ms / 1000));
-    }
     if (this.flight) {
       const k = 1 - Math.pow(0.002, ms / 1000);
       const f = this.flight;
       this.cam.x += (f.x - this.cam.x) * k;
       this.cam.y += (f.y - this.cam.y) * k;
       this.cam.z += (f.z - this.cam.z) * k;
-      const want = this.cam.y;
-      this.clamp();
-      if (want !== this.cam.y) f.y = this.cam.y;
       if (Math.abs(f.x - this.cam.x) + Math.abs(f.y - this.cam.y) < 0.5 && Math.abs(f.z - this.cam.z) < 0.01) this.flight = null;
     }
-    this.clamp();
     const z = this.cam.z;
     this.world.scale.set(z);
     this.world.position.set(Math.round(w / 2 - this.cam.x * z), Math.round(this.centerY() - this.cam.y * z));

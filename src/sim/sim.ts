@@ -84,6 +84,9 @@ export class Sim {
   staffReachable = (f: number) => this.state.units.some((u) => u.type === 'cleaning' && this.staffRoutes.reachable(u.f, f));
   private routesOf = (p: Person) => (p.kind === 'staff' ? this.staffRoutes : this.routes);
   get plot() { return C.plotOf(this.state.stars); }
+  get maxFloor() { return C.maxFloorOf(this.state.stars); }
+  /** Untergeschosse, die es ab 3 Sternen gibt */
+  get depth() { return this.state.stars >= 3 ? 3 : 0; }
 
   get population(): number {
     return this.state.units.reduce((a, u) => a + (u.rented ? C.DEFS[u.type].people ?? 0 : 0), 0);
@@ -110,7 +113,7 @@ export class Sim {
   /** Breite, die auf Etage f neu gebaut werden müsste; null = kein Halt darunter. */
   private newTiles(f: number, x: number, w: number, belowComesToo = false): number | null {
     const fl = this.state.floors;
-    if (x < this.plot.l || x + w > this.plot.r || f < 0 || f > C.MAX_FLOOR) return null;
+    if (x < this.plot.l || x + w > this.plot.r || f < 0 || f > this.maxFloor) return null;
     const cur = fl[f];
     if (cur && x >= cur.l && x + w <= cur.r) return 0;
     const below = fl[f - 1];
@@ -128,6 +131,7 @@ export class Sim {
     if (type === 'lobby') {
       const { l, r } = s.floors[0];
       if (f !== 0) return fail('Die Lobby liegt im Erdgeschoss');
+      if (l - def.w < this.plot.l && r + def.w > this.plot.r) return fail(s.stars < 3 ? `Bauplatz voll. Mit dem ${s.stars + 1}. Stern wird er breiter` : 'Der Bauplatz ist voll ausgebaut');
       if (x !== l - def.w && x !== r) return fail('Setze sie an den Rand der Lobby');
       if (x < this.plot.l || x + def.w > this.plot.r) return fail('Hier endet das Grundstück');
     } else if (type === 'elevator' || type === 'service') {
@@ -144,7 +148,7 @@ export class Sim {
       const steps = type === 'stairs' || type === 'escalator';
       if (!steps && f < 1) return fail('Die Lobby bleibt frei');
       const tiles = this.newTiles(f, x, def.w);
-      if (tiles === null) return fail(f > C.MAX_FLOOR ? 'Höher geht es nicht' : 'Darunter fehlt eine Etage');
+      if (tiles === null) return fail(f > this.maxFloor ? 'Höher geht es nicht' : 'Darunter fehlt eine Etage');
       if (!this.isFree(f, x, def.w)) return fail('Hier steht schon etwas');
       res.cost += tiles * C.FLOOR_TILE_COST;
       if (steps) {
@@ -203,7 +207,7 @@ export class Sim {
     const e = this.shaft(id);
     if (!e) return { ok: false, cost: 0 };
     const f = dir > 0 ? e.hi + 1 : e.lo - 1;
-    if (f > C.MAX_FLOOR || f < 0) return { ok: false, cost: 0, reason: 'Hier ist Schluss' };
+    if (f > this.maxFloor || f < 0) return { ok: false, cost: 0, reason: 'Hier ist Schluss' };
     if (!this.canExtend(e.x, f)) return { ok: false, cost: 0, reason: 'Kein Platz über dem Schacht' };
     const cost = (this.newTiles(f, e.x, C.DEFS.elevator.w, true) ?? 0) * C.FLOOR_TILE_COST;
     return { ok: cost <= this.state.cash, cost, reason: cost <= this.state.cash ? undefined : 'Dafür fehlt Geld' };

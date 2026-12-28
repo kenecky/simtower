@@ -7,7 +7,7 @@ import type { View } from '../render/view';
 import type { Sound } from '../audio/audio';
 import { icon } from './icons';
 import { SheetMotion } from './sheet';
-import { nearestSpot } from './place';
+import { ghostAt, nearestSpot } from './place';
 
 export type Sheet = 'none' | 'build' | 'place' | 'info' | 'mission' | 'money' | 'tower' | 'import';
 export interface Host {
@@ -86,6 +86,7 @@ export class UI {
       case 'tab': this.tab = v; break;
       case 'pick': this.startPlacing(v as BuildType); break;
       case 'place': this.place(); break;
+      case 'side': { const fl = sim.state.floors[0]; this.setGhost(ghostAt(sim, 'lobby', 0, v === 'l' ? fl.l - 2 : fl.r + 2, v as 'l' | 'r')); break; }
       case 'tier': if (sel) sim.setTier(sel.id, Number(v)); break;
       case 'car': if (sel && sim.addCar(sel.id)) { this.h.sound.play('car'); navigator.vibrate?.(15); } break;
       case 'extend': if (sel && sim.extend(sel.id, 1)) { this.h.sound.play('extend'); navigator.vibrate?.(15); } break;
@@ -137,6 +138,7 @@ export class UI {
     this.sheet = s;
     if (s !== 'place') view.ghost = null;
     if (s !== 'info') view.selected = null;
+    if (s === 'none') view.halt();
     this.render(true);
     if (fresh) this.el.sheet.scrollTop = 0;
   }
@@ -170,13 +172,13 @@ export class UI {
     this.open('info');
     this.h.view.selected = { k: 'shaft', id };
     this.render(true);
-    this.h.view.flyTo(f, e.x + 1.5);
+    this.h.view.reveal(f, e.x + 1.5);
   }
   private showUnit(u: Unit) {
     this.open('info');
     this.h.view.selected = { k: 'unit', id: u.id };
     this.render(true);
-    this.h.view.flyTo(u.f, u.x + u.w / 2);
+    this.h.view.reveal(u.f, u.x + u.w / 2);
   }
   tapWorld(sx: number, sy: number) {
     const { sim, view } = this.h;
@@ -283,7 +285,8 @@ export class UI {
         if (!g) return '';
         const d = DEFS[g.type];
         return `<div class="row" style="margin-top:0"><b>${d.name}${g.f && !isLift(g.type) ? ` · Etage ${g.f}` : ''}</b><span class="mute">${d.info}</span></div>
-          <p class="${g.check.ok ? (g.check.warn ? 'warn' : 'mute') : 'bad'}">${g.check.ok ? (g.check.warn ?? 'Ziehe es an den gewünschten Platz.') : esc(g.check.reason ?? '')}</p>
+          <p class="${g.check.ok ? (g.check.warn ? 'warn' : 'mute') : 'bad'}">${g.check.ok ? (g.check.warn ?? (g.type === 'lobby' ? 'Wähle, auf welcher Seite du anbauen willst.' : 'Ziehe es an den gewünschten Platz.')) : esc(g.check.reason ?? '')}</p>
+          ${g.type === 'lobby' ? `<div class="seg" role="group" aria-label="Seite">${[['l', '← Links anbauen'], ['r', 'Rechts anbauen →']].map(([k, n]) => { const on = (g.x < s.floors[0].l) === (k === 'l'); return `<button class="${on ? 'on' : ''}" aria-pressed="${on}" data-a="side" data-v="${k}">${n}</button>`; }).join('')}</div>` : ''}
           <div class="btns"><button class="btn" data-a="close">Fertig</button><button class="btn p" data-a="place" ${g.check.ok ? '' : 'disabled'}>Bauen<small>${money(g.check.cost)}</small></button></div>`;
       }
       case 'info': return this.infoHtml();

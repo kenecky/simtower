@@ -33,12 +33,13 @@ async function start(restored?: GameState | null) {
   const host: Host = {
     sim, view, speed: 1, sound: new Sound(),
     setSpeed(n) { host.speed = n; },
-    newGame() { swap(fresh()); view.cam = { x: 192, y: -60, z: 1.6 }; ui.welcome(); },
+    newGame() { swap(fresh()); view.home(); ui.welcome(); },
     importSave(text) { const s = parseSave(text); if (s) swap(new Sim(s)); return !!s; },
   };
   const ui = new UI(host, document.getElementById('ui')!);
   bindInput(view.app.canvas, view, ui, () => sim);
-  if (!saved) { view.cam.y = -60; ui.welcome(); }
+  view.home();
+  if (!saved) ui.welcome();
   if (sim.upgraded && sim.state.stars > 1) ui.news();
   ui.render(true);
 

@@ -3,7 +3,7 @@ import type { Sim } from '../sim/sim';
 import type { Ghost } from '../render/view';
 
 /** Passt eine Fingerposition an das Raster an. x ist die Mitte des Bauteils. */
-export function ghostAt(sim: Sim, type: BuildType, f: number, cx: number): Ghost {
+export function ghostAt(sim: Sim, type: BuildType, f: number, cx: number, side?: 'l' | 'r'): Ghost {
   const w = DEFS[type].w;
   let x = Math.max(sim.plot.l, Math.min(sim.plot.r - w, Math.round(cx - w / 2)));
   const fl = sim.state.floors;
@@ -11,7 +11,7 @@ export function ghostAt(sim: Sim, type: BuildType, f: number, cx: number): Ghost
   else if (type === 'lobby') {
     f = 0;
     const left = fl[0].l - w;
-    x = (cx < (fl[0].l + fl[0].r) / 2 && left >= sim.plot.l) || fl[0].r + w > sim.plot.r ? left : fl[0].r;
+    x = side ? (side === 'l' ? left : fl[0].r) : (cx < (fl[0].l + fl[0].r) / 2 && left >= sim.plot.l) || fl[0].r + w > sim.plot.r ? left : fl[0].r;
   } else f = Math.max(type === 'stairs' || type === 'escalator' ? 0 : 1, Math.min(fl.length, f));
   return { type, f, x, check: sim.check(type, f, x) };
 }

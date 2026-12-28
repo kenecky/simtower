@@ -3,8 +3,9 @@
 export const TICKS_PER_DAY = 2600;
 export const DAYS_PER_QUARTER = 3;
 /** Bauplatz in Kacheln. Mit dem 2. Stern wächst er zu beiden Seiten. */
-export const plotOf = (stars: number) => (stars >= 2 ? { l: -10, r: 58 } : { l: 0, r: 48 });
-export const MAX_FLOOR = 29;
+export const plotOf = (stars: number) => (stars >= 3 ? { l: -26, r: 74 } : stars === 2 ? { l: -14, r: 62 } : { l: -2, r: 50 });
+/** Höchste Etage je nach Sternen */
+export const maxFloorOf = (stars: number) => (stars >= 4 ? 59 : stars === 3 ? 44 : 29);
 export const START_CASH = 1_000_000;
 export const FLOOR_TILE_COST = 500;
 

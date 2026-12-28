@@ -353,6 +353,11 @@ const tree = () => make(17, 24, (g) => {
   disc(g, 8, 8, 7, '#1f4a50');
   disc(g, 6, 6, 5, '#2f6a62');
 });
+const fence = () => make(7, 19, (g) => {
+  rect(g, 2, 0, 3, 19, '#e8e2f0');
+  for (let y = 1; y < 19; y += 6) rect(g, 2, y, 3, 3, '#ff5a5a');
+  rect(g, 0, 17, 7, 2, '#5a4a60');
+});
 const halo = () => make(64, 64, (g) => glow(g, 32, 32, 32, '#ffcf80', 1));
 const roof = () => make(8, 3, (g) => { rect(g, 0, 0, 8, 3, '#1b1a3a'); rect(g, 0, 0, 8, 1, '#5a3a86'); });
 const pixel = () => make(1, 1, (g) => rect(g, 0, 0, 1, 1, '#ffffff'));
@@ -374,7 +379,7 @@ export function createArt() {
       night: sky(['#08081f', '#0c0b2b', '#171348', '#2a1c5c']),
     },
     skylineBack: skyline(108, false, 21), skylineFront: skyline(62, false, 77), skylineLights: skyline(62, true, 77),
-    stars: stars(), moon: moon(), cloud: cloud(), ground: ground(), tree: tree(), halo: halo(), roof: roof(), pixel: pixel(),
+    stars: stars(), moon: moon(), cloud: cloud(), ground: ground(), tree: tree(), fence: fence(), halo: halo(), roof: roof(), pixel: pixel(),
   };
 }
 export type Art = ReturnType<typeof createArt>;
