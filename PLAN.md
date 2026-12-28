@@ -1,0 +1,88 @@
+# Plan: Turm-Aufbauspiel fürs Handy
+
+Arbeitstitel: „Mein Turm“. Stand: 28.12.2026, Entwurf zur Freigabe.
+
+## Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Spielidee | Kern von SimTower, moderne Bedienung, eigene Ideen |
+| Ziel | Aufbauspiel mit langem Spielspaß |
+| Plattform | Browser, zuerst fürs Handy; Desktop später |
+| Look | C „Pixel mit Licht“ für die Spielwelt, B „Modern Flat“ für die Menüs |
+| Rechte | Eigener Name, eigene Grafik, eigene Sounds |
+
+**Vorschlag, noch offen:** Hochformat als Standard, denn ein Turm wächst nach oben.
+
+## Bedienung auf dem Handy
+
+- **Ein Finger** verschiebt die Ansicht, **zwei Finger** zoomen, **Tippen** wählt aus.
+- **Bauen in zwei Schritten:** Vorschau an den Platz ziehen, dann bestätigen. So baut niemand aus Versehen.
+- Beim Bauen zoomt die Ansicht heran, damit eine Etage gut mit dem Finger zu treffen ist.
+- Alles Häufige liegt unten im Daumenbereich. Infos öffnen sich als Blatt von unten.
+- Tippflächen mindestens 44 px, Schrift in Menüs mindestens 13 px.
+- Meldungen führen per Tippen direkt zum Problem („Etage 4: lange Wartezeit“).
+- Stress wird nie nur über Farbe gezeigt, sondern auch mit Text oder Symbol.
+- Das Spiel speichert laufend und pausiert, wenn die App in den Hintergrund geht.
+
+## Technik
+
+- **TypeScript + Vite**
+- **PixiJS** (WebGL) für die Spielwelt: viele Figuren und Lichteffekte
+- **HTML/CSS** für die Menüs: scharfe Schrift, barrierearm, später leicht an Desktop anpassbar
+- **PWA:** lässt sich auf den Startbildschirm legen und offline spielen
+- **Spielstand** lokal in IndexedDB, dazu Export als Datei, weil Browser lokale Daten löschen können
+- **Simulation getrennt von der Darstellung:** fester Takt, gleicher Startwert ergibt gleiches Ergebnis. Dadurch automatisch testbar, und die Desktop-Version nutzt denselben Kern.
+
+Leistungsziel: flüssig (60 Bilder/s, mindestens 30) bei 3.000 Bewohnern auf einem Mittelklasse-Handy. Das messen wir ab Etappe 1.
+
+## Etappen
+
+### 1. Erste spielbare Version
+Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
+- Lobby, Etagen, Büro, Wohnung, Imbiss
+- Treppe und normaler Aufzug (Schacht verlängern, Kabinen ergänzen)
+- Leute mit Tagesablauf, Warteschlangen und Stress
+- Miete, Baukosten, Unterhalt, Quartalsabrechnung
+- Tag und Nacht, Pause und drei Geschwindigkeiten
+- Aufstieg von 1 auf 2 Sterne bei 300 Bewohnern
+- Speichern und Laden, kurze Einführung
+
+**Fertig, wenn:** Man am Handy ohne Erklärung bis 2 Sterne kommt und dabei mindestens einmal ein Aufzugproblem lösen muss.
+
+### 2. Bis 3 Sterne
+Hotel mit Reinigung, Läden, Restaurant, Rolltreppen, Service-Aufzug, Sicherheitsdienst, Lärm, Stress-Ansicht, Finanzübersicht, Sound.
+
+### 3. Bis 5 Sterne
+Express-Aufzug und Umsteige-Lobbys, Aufzug-Zeitpläne, Kino, Partysaal, Parkhaus, Klinik, Recycling, U-Bahn, VIP-Besuch.
+
+### 4. Langzeitspaß
+Feuer, Bombendrohung, Schatzfunde, großes Finale im 100. Stock, dazu eigene Ideen (siehe unten).
+
+### 5. Feinschliff und Desktop
+Balance, Barrierefreiheit, Desktop-Layout mit Maus und Tastatur.
+
+## Eigene Ideen (zur Auswahl)
+
+- **Aufträge:** kleine Ziele wie „20 Hotelgäste an einem Abend“, passend für kurze Runden am Handy
+- **Stammbewohner:** einzelne Leute mit Namen, denen man folgen kann
+- **Verschiedene Bauplätze:** Innenstadt, Strand oder Berg mit eigenen Regeln
+- **Forschung:** schnellere Aufzüge oder besserer Schallschutz
+- **Turm-Album:** Foto vom Turm bei jedem neuen Stern
+
+## Startwerte
+
+Kosten, Mieten und Stressregeln beginnen mit den Werten des Originals und werden danach fürs Handy angepasst. Quelle ist die Dokumentation von [tower-together](https://github.com/phulin/tower-together) (MIT-Lizenz). Wir schreiben eigenen Code. Falls wir doch Code übernehmen, legen wir den Lizenzhinweis bei.
+
+## Größte Risiken
+
+| Risiko | Gegenmittel |
+|---|---|
+| Räume und Leute sind auf dem Handy zu klein | In Etappe 1 früh auf echten Geräten testen |
+| Aufzüge fühlen sich unfair an | Grund für Stress immer anzeigen, Regeln automatisch testen |
+| Viele Leute machen das Spiel langsam | Nur Sichtbares zeichnen, Leistung ab Etappe 1 messen |
+
+## Bilder
+
+Entwürfe, kein laufendes Spiel:
+[Übersicht](docs/look/handy-1-uebersicht.png) · [Raum-Info](docs/look/handy-2-raum-info.png) · [Bauen](docs/look/handy-3-bauen.png) · [Look C](docs/look/C-pixel-abendlicht.png) · [Look B](docs/look/B-modern-flat.png)
