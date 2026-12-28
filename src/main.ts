@@ -40,7 +40,7 @@ async function start(restored?: GameState | null) {
   bindInput(view.app.canvas, view, ui, () => sim);
   view.home();
   if (!saved) ui.welcome();
-  if (sim.upgraded && sim.state.stars > 1) ui.news();
+  if (sim.state.stars > 2 ? sim.upgraded : sim.upgraded === 1 && sim.state.stars > 1) ui.news();
   ui.render(true);
 
   let owed = 0;
