@@ -4,13 +4,16 @@ import { missionView } from '../sim/missions';
 import type { Ledger, SimEvent, Unit } from '../sim/types';
 import type { Sim } from '../sim/sim';
 import type { View } from '../render/view';
+import type { Sound } from '../audio/audio';
 import { icon } from './icons';
+import { SheetMotion } from './sheet';
 import { nearestSpot } from './place';
 
 export type Sheet = 'none' | 'build' | 'place' | 'info' | 'mission' | 'money' | 'tower' | 'import';
 export interface Host {
   sim: Sim;
   view: View;
+  sound: Sound;
   speed: number;
   setSpeed(n: number): void;
   newGame(): void;
@@ -26,6 +29,9 @@ const head = (t: string) => `<div class="head"><h2>${t}</h2>${close}</div>`;
 export class UI {
   sheet: Sheet = 'none';
   private el: Record<'top' | 'chips' | 'nav' | 'sheet' | 'modal', HTMLElement>;
+  private box: HTMLElement;
+  private motion: SheetMotion;
+  private shown: Sheet = 'none';
   private html = new Map<string, string>();
   private alert: { html: string; until: number; f?: number; x?: number; shaft?: number; unit?: number } | null = null;
   private queue: string[] = [];
@@ -34,9 +40,11 @@ export class UI {
   private pressed = false;
 
   constructor(private h: Host, root: HTMLElement) {
-    root.innerHTML = '<button id="top" data-a="tower" aria-label="Turm und Einstellungen"></button><div id="chips" aria-live="polite"></div><nav id="nav"></nav><section id="sheet" hidden></section><div id="modal" hidden></div>';
+    root.innerHTML = '<button id="top" data-a="tower" aria-label="Turm und Einstellungen"></button><div id="chips" aria-live="polite"></div><nav id="nav"></nav><section id="box" class="sheet" hidden><div class="grab"></div><div id="sheet"></div></section><div id="modal" hidden></div>';
     const q = (id: string) => root.querySelector<HTMLElement>(`#${id}`)!;
     this.el = { top: q('top'), chips: q('chips'), nav: q('nav'), sheet: q('sheet'), modal: q('modal') };
+    this.box = q('box');
+    this.motion = new SheetMotion(this.box, this.el.sheet, () => { this.h.sound.play('swish'); this.open('none'); });
     root.addEventListener('pointerdown', () => (this.pressed = true));
     for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => (this.pressed = false), 60));
     root.addEventListener('click', (e) => {
@@ -52,6 +60,7 @@ export class UI {
     const sel = view.selected;
     if (a !== 'demolish' && a !== 'new') this.confirm = '';
     this.note = '';
+    if (!['place', 'car', 'extend', 'demolish'].includes(a)) this.h.sound.play('tap');
     switch (a) {
       case 'close': this.open('none'); break;
       case 'modal': this.queue.shift(); break;
@@ -61,14 +70,15 @@ export class UI {
       case 'pick': this.startPlacing(v as BuildType); break;
       case 'place': this.place(); break;
       case 'tier': if (sel) sim.setTier(sel.id, Number(v)); break;
-      case 'car': if (sel && sim.addCar(sel.id)) navigator.vibrate?.(15); break;
-      case 'extend': if (sel && sim.extend(sel.id, 1)) navigator.vibrate?.(15); break;
+      case 'car': if (sel && sim.addCar(sel.id)) { this.h.sound.play('car'); navigator.vibrate?.(15); } break;
+      case 'extend': if (sel && sim.extend(sel.id, 1)) { this.h.sound.play('extend'); navigator.vibrate?.(15); } break;
       case 'goto': this.showShaft(Number(v)); break;
       case 'demolish':
         if (!sel) break;
         if (this.confirm !== 'demolish') { this.confirm = 'demolish'; break; }
         this.confirm = '';
         sim.demolish(sel.id);
+        this.h.sound.play('demolish');
         this.open('none');
         break;
       case 'alert': {
@@ -86,6 +96,7 @@ export class UI {
           () => { this.note = 'Kopieren ist hier leider nicht erlaubt.'; this.render(true); },
         );
         break;
+      case 'sound': { const k = v as 'effects' | 'ambience'; this.h.sound.set(k, !this.h.sound[k]); break; }
       case 'import': this.open('import'); break;
       case 'doImport': {
         const text = this.el.sheet.querySelector('textarea')?.value ?? '';
@@ -109,13 +120,8 @@ export class UI {
     this.sheet = s;
     if (s !== 'place') view.ghost = null;
     if (s !== 'info') view.selected = null;
-    if (fresh && s !== 'none') {
-      this.el.sheet.classList.remove('in');
-      void this.el.sheet.offsetWidth;
-      this.el.sheet.classList.add('in');
-      this.el.sheet.scrollTop = 0;
-    }
     this.render(true);
+    if (fresh) this.el.sheet.scrollTop = 0;
   }
   private startPlacing(t: BuildType) {
     const { sim, view } = this.h;
@@ -135,6 +141,7 @@ export class UI {
     if (!g) return;
     const id = sim.build(g.type, g.f, g.x);
     if (!id) return;
+    this.h.sound.play(g.type);
     navigator.vibrate?.(20);
     if (g.type === 'elevator') { this.showShaft(id); return; }
     // Direkt weiterbauen: nächster freier Platz daneben
@@ -174,11 +181,14 @@ export class UI {
   // ───────────── Ereignisse
 
   onEvent(e: SimEvent) {
-    const { view } = this.h;
+    const { view, sound } = this.h;
     const say = (tone: string, sign: string, html: string, ms: number, at: Partial<NonNullable<UI['alert']>> = {}) => {
       this.alert = { html: `<span class="dot ${tone}">${sign}</span><span>${html}</span>`, until: performance.now() + ms, ...at };
     };
-    if (e.k === 'money') view.pop(e.amount, e.f, e.x);
+    if (e.k === 'money') { view.pop(e.amount, e.f, e.x); if (e.amount > 0) sound.play('coin', 0.5); }
+    if (e.k === 'movein') sound.play('movein', 1);
+    if (e.k === 'alert') sound.play('alert', 3);
+    if (e.k === 'mission' || e.k === 'quarter' || e.k === 'star') sound.play(e.k);
     if (e.k === 'alert') say(e.tone, '!', esc(e.text), 7000, e);
     if (e.k === 'mission') say('good', '✓', `<b>Geschafft:</b> ${esc(e.text)} <b class="good">+${money(e.reward)}</b>`, 5000);
     if (e.k === 'quarter') {
@@ -199,7 +209,7 @@ export class UI {
   }
 
   render(force = false) {
-    if (this.pressed && !force) return;
+    if ((this.pressed || this.motion.dragging) && !force) return;
     const { sim, view, speed } = this.h;
     const s = sim.state;
     const pop = sim.population;
@@ -217,16 +227,19 @@ export class UI {
     this.put('nav', `<button class="main" data-a="nav" data-v="build">${icon.build}Bauen</button><button data-a="nav" data-v="mission">${icon.mission}Auftrag</button><button data-a="nav" data-v="money">${icon.money}Finanzen</button><button class="${speed ? '' : 'paused'}" data-a="speed">${sp}${speed ? `Tempo ${speed}×` : 'Pause'}</button>`);
 
     const body = this.sheetHtml();
-    this.el.sheet.hidden = !body;
-    this.el.sheet.className = this.el.sheet.className.replace('sheet', '').trim() + ' sheet';
-    if (!(this.sheet === 'import' && this.html.get('sheet') === body)) this.put('sheet', body);
+    if (!(body && this.sheet === 'import' && this.html.get('sheet') === body) && body) this.put('sheet', body);
+    if (body) this.motion.show(this.shown !== this.sheet);
+    else this.motion.hide();
+    this.shown = body ? this.sheet : 'none';
     this.el.modal.hidden = !this.queue.length;
     this.el.modal.className = 'modal';
     this.put('modal', this.queue.length ? `<div role="dialog" aria-modal="true">${this.queue[0]}</div>` : '');
 
     view.insets.top = 110;
-    view.insets.bottom = body ? Math.min(this.el.sheet.offsetHeight, innerHeight * 0.7) : 100;
+    view.insets.bottom = body ? Math.min(this.box.offsetHeight, innerHeight * 0.7) : 100;
   }
+  /** Während das Menü dem Finger folgt, bekommt es den Vorrang vor der Spielgrafik. */
+  get dragging() { return this.motion.dragging; }
   get blocking() { return this.queue.length > 0; }
 
   private sheetHtml(): string {
@@ -254,8 +267,11 @@ export class UI {
       case 'tower': {
         const avg = Math.round(sim.avgStress);
         const rep = sim.reputation;
+        const { sound } = this.h;
+        const toggle = (k: 'effects' | 'ambience', n: string) => `<button class="btn" data-a="sound" data-v="${k}" aria-pressed="${sound[k]}">${n}<small>${sound[k] ? 'an' : 'aus'}</small></button>`;
         return `${head('Dein Turm')}<div class="row"><span>Etagen</span><b>${s.floors.length}</b></div><div class="row"><span>Büros vermietet</span><b>${sim.count('office', true)} von ${sim.count('office')}</b></div><div class="row"><span>Wohnungen verkauft</span><b>${sim.count('condo', true)} von ${sim.count('condo')}</b></div><div class="row"><span>Stress im Schnitt</span><b class="${mood(avg)[0]}">${avg} · ${mood(avg)[1]}</b></div>
           <div class="row"><span>Ruf</span><b class="${rep > 0.7 ? 'good' : rep > 0.3 ? 'warn' : 'bad'}">${rep > 0.7 ? 'gut' : rep > 0.3 ? 'mittel' : 'schlecht'}</b></div><p class="mute">Je entspannter deine Mieter, desto schneller kommen neue.</p>
+          <h3>Ton</h3><div class="btns" style="margin-top:0">${toggle('effects', 'Geräusche')}${toggle('ambience', 'Hintergrund')}</div>
           <h3>Spielstand</h3><p class="mute">${this.note || 'Das Spiel speichert von selbst auf diesem Gerät.'}</p><div class="btns"><button class="btn" data-a="copy">Kopieren</button><button class="btn" data-a="import">Einfügen</button></div><div class="btns"><button class="btn d" data-a="new">${this.confirm === 'new' ? 'Wirklich alles löschen?' : 'Neues Spiel'}</button></div>`;
       }
       case 'import':

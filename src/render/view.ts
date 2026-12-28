@@ -23,6 +23,7 @@ export class View {
   cam = { x: (PLOT * TILE) / 2, y: -90, z: 1.6 };
   /** Höhe der Menüs oben und unten, damit die Mitte wirklich sichtbar ist */
   insets = { top: 150, bottom: 120 };
+  private inset = { top: 150, bottom: 120 };
   selected: Pick = null;
   ghost: Ghost | null = null;
 
@@ -55,7 +56,7 @@ export class View {
   async init(host: HTMLElement) {
     await this.app.init({
       resizeTo: host, background: 0x0c0b2b, antialias: false, autoDensity: true, preference: 'webgl',
-      resolution: Math.min(window.devicePixelRatio || 1, 3), powerPreference: 'low-power',
+      resolution: Math.min(window.devicePixelRatio || 1, 2), powerPreference: 'low-power',
     });
     host.appendChild(this.app.canvas);
     const a = (this.art = createArt());
@@ -112,7 +113,7 @@ export class View {
   // ───────────── Kamera
 
   private get size() { return { w: this.app.screen.width, h: this.app.screen.height }; }
-  private centerY() { return (this.insets.top + this.size.h - this.insets.bottom) / 2; }
+  private centerY() { return (this.inset.top + this.size.h - this.inset.bottom) / 2; }
   toWorld(sx: number, sy: number) {
     return { x: (sx - this.size.w / 2) / this.cam.z + this.cam.x, y: (sy - this.centerY()) / this.cam.z + this.cam.y };
   }
@@ -136,7 +137,7 @@ export class View {
   }
   private clamp() {
     // Unten bleibt nur ein schmaler Streifen Erde sichtbar, oben etwas Platz zum Weiterbauen.
-    const half = (this.size.h - this.insets.top - this.insets.bottom) / 2 / this.cam.z;
+    const half = (this.size.h - this.inset.top - this.inset.bottom) / 2 / this.cam.z;
     const low = 26 - half;
     const top = -Math.min(MAX_FLOOR + 3, this.sim.state.floors.length + 4) * FLOOR + half * 0.6;
     this.cam.x = Math.max(-40, Math.min(PLOT * TILE + 40, this.cam.x));
@@ -186,6 +187,29 @@ export class View {
     this.pops.push({ t, life: 0 });
   }
 
+  /** Wie dunkel es ist (0 bis 1). */
+  get night() { const h = hourOf(this.sim.state.tick); return h < 12 ? Math.max(0, Math.min(1, 1 - (h - 4.5) / 2)) : Math.max(0, Math.min(1, (h - 19.5) / 2.5)); }
+  /** Was gerade zu sehen ist: Anteil Leute für das Stimmengewirr und ob eine Kabine öffnet. */
+  private doors = new Set<string>();
+  listen() {
+    const a = this.toWorld(0, 0);
+    const b = this.toWorld(this.size.w, this.size.h);
+    const near = Math.max(0, Math.min(1, (this.cam.z - 0.8) / 1.4));
+    let n = 0;
+    for (const p of this.sim.state.people) if (p.st !== 'out' && p.x * TILE > a.x && p.x * TILE < b.x && -p.f * FLOOR > a.y && -p.f * FLOOR < b.y + FLOOR) n++;
+    let ding = false;
+    const open = new Set<string>();
+    for (const e of this.sim.state.shafts) e.cars.forEach((c, i) => {
+      if (c.door <= 0) return;
+      const k = `${e.id}:${i}:${Math.round(c.p)}`;
+      open.add(k);
+      const y = -c.p * FLOOR;
+      if (!this.doors.has(k) && near > 0.3 && e.x * TILE > a.x && e.x * TILE < b.x && y > a.y && y < b.y) ding = true;
+    });
+    this.doors = open;
+    return { busy: Math.min(1, n / 60) * near, ding };
+  }
+
   // ───────────── Zeichnen
 
   private rebuildStatic() {
@@ -231,6 +255,11 @@ export class View {
     const st = this.sim.state;
     if (this.seenVersion !== this.sim.version) { this.seenVersion = this.sim.version; this.rebuildStatic(); }
     const { w, h } = this.size;
+    // Geht ein Menü auf oder zu, gleitet die Ansicht mit, statt zu springen.
+    for (const k of ['top', 'bottom'] as const) {
+      const d = this.insets[k] - this.inset[k];
+      this.inset[k] = Math.abs(d) < 0.5 ? this.insets[k] : this.inset[k] + d * (1 - Math.pow(0.0005, ms / 1000));
+    }
     if (this.flight) {
       const k = 1 - Math.pow(0.002, ms / 1000);
       const f = this.flight;
@@ -288,7 +317,7 @@ export class View {
     // Aufzüge
     const smooth = (k: string, v: number, snap: number) => {
       const o = this.smooth.get(k);
-      const n = o === undefined || Math.abs(v - o) > snap ? v : o + (v - o) * Math.min(1, ms / 45);
+      const n = o === undefined || Math.abs(v - o) > snap ? v : o + (v - o) * Math.min(1, ms / 65);
       this.smooth.set(k, n);
       return n;
     };

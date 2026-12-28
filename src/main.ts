@@ -6,10 +6,12 @@ import { Sim } from './sim/sim';
 import type { GameState } from './sim/types';
 import { View } from './render/view';
 import { load, parseSave, save } from './save';
+import { Sound } from './audio/audio';
 import { UI, type Host } from './ui/ui';
 import { bindInput } from './ui/input';
 
-const TICKS_PER_SECOND = 30;
+/** Tempo bei 1×. Ein Spieltag dauert damit gut zwei Minuten. */
+const TICKS_PER_SECOND = 20;
 
 interface Hot { ready?(f: (d: { save?: string }) => void): void; snapshot?(f: () => unknown): void }
 
@@ -29,7 +31,7 @@ async function start(restored?: GameState | null) {
     save(next);
   };
   const host: Host = {
-    sim, view, speed: 1,
+    sim, view, speed: 1, sound: new Sound(),
     setSpeed(n) { host.speed = n; },
     newGame() { swap(fresh()); view.cam = { x: 192, y: -60, z: 1.6 }; ui.welcome(); },
     importSave(text) { const s = parseSave(text); if (s) swap(new Sim(s)); return !!s; },
@@ -44,6 +46,7 @@ async function start(restored?: GameState | null) {
   let sinceSave = 0;
   view.app.ticker.add((t) => {
     const ms = Math.min(t.elapsedMS, 100);
+    t.maxFPS = ui.dragging ? 30 : 0;
     if (host.speed && !ui.blocking) {
       owed = Math.min(owed + (ms / 1000) * TICKS_PER_SECOND * host.speed, 16);
       while (owed >= 1) { sim.tick(); owed--; }
@@ -54,6 +57,9 @@ async function start(restored?: GameState | null) {
       sinceUi = 0;
       if (view.ghost) view.ghost.check = sim.check(view.ghost.type, view.ghost.f, view.ghost.x);
       ui.render();
+      const { busy, ding } = view.listen();
+      host.sound.scene(view.night, busy, !host.speed || ui.blocking);
+      if (ding && host.speed) host.sound.play('ding', 1.4);
     }
     if ((sinceSave += ms) > 10_000) { sinceSave = 0; save(sim); }
   });

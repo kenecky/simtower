@@ -115,6 +115,7 @@ export interface GameState {
 export type SimEvent =
   | { k: 'money'; amount: number; f: number; x: number }
   | { k: 'alert'; text: string; f?: number; x?: number; shaft?: number; unit?: number; tone: 'bad' | 'good' | 'info' }
+  | { k: 'movein' }
   | { k: 'quarter'; ledger: Ledger }
   | { k: 'mission'; text: string; reward: number }
   | { k: 'star'; stars: number };

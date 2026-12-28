@@ -29,14 +29,16 @@ b, .cash { white-space: nowrap; } p b { white-space: normal; }
 #nav button { border-radius: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; color: #43526f; }
 #nav .main { background: var(--blue); color: #fff; font-weight: 600; } #nav .paused { background: #ffe9c7; color: #7a4300; }
 
-.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -8px 30px #0a083066; padding: 14px 20px calc(env(safe-area-inset-bottom) + 18px); max-height: 74%; overflow-y: auto; touch-action: pan-y; }
-.sheet.in { animation: up .2s ease-out; } @keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -8px 30px #0a083066; max-height: 74%; display: flex; flex-direction: column; will-change: transform; }
+.sheet::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 60px; background: #fff; }
+.grab { flex: none; height: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; } .grab::before { content: ''; width: 44px; height: 5px; border-radius: 3px; background: #c3cee0; }
+#sheet { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 2px 20px calc(env(safe-area-inset-bottom) + 18px); }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; } h2 { font-size: 22px; line-height: 1.15; margin: 0; }
 .x { width: 44px; height: 44px; border-radius: 22px; background: var(--soft); display: grid; place-items: center; flex: none; margin-right: -6px; } .x svg { width: 17px; height: 17px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; } .row > :last-child { text-align: right; }
 p { margin: 8px 0; }
 .btns { display: flex; gap: 10px; margin-top: 14px; }
-.btn { min-height: 50px; border-radius: 15px; background: var(--soft); font-weight: 600; flex: 1; padding: 6px 10px; line-height: 1.2; } .btn small { display: block; font-weight: 400; font-size: 13px; }
+.btn { min-height: 50px; border-radius: 15px; background: var(--soft); font-weight: 600; flex: 1; padding: 6px 10px; line-height: 1.2; } .btn[aria-pressed=true] { background: #dfe8ff; color: #1f45c4; } .btn small { display: block; font-weight: 400; font-size: 13px; }
 .btn.p { background: var(--blue); color: #fff; } .btn.d { color: var(--red); } .btn:disabled { background: #e6eaf1; color: #6b768c; cursor: default; }
 .gauge { display: flex; gap: 4px; position: relative; margin: 8px 0 12px; } .gauge i { height: 9px; border-radius: 5px; } .gauge u { position: absolute; top: -4px; width: 5px; height: 17px; margin-left: -2px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 0 2px #fff; }
 .seg { display: flex; background: var(--soft); border-radius: 14px; padding: 4px; } .seg button { flex: 1; min-height: 44px; border-radius: 11px; font-size: 15px; } .seg .on { background: #fff; box-shadow: 0 2px 6px #20306033; font-weight: 600; } .seg button:disabled:not(.on) { color: #75809a; cursor: default; }

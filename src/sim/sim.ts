@@ -295,6 +295,7 @@ export class Sim {
     const s = this.state;
     const def = C.DEFS[u.type];
     u.rented = true;
+    this.events.push({ k: 'movein' });
     u.bad = 0;
     u.fresh = false;
     if (u.type === 'condo') {
