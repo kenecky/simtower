@@ -1,13 +1,18 @@
-import { CAR_CAPACITY, CAR_SPEED, DOOR_TICKS } from './config';
+import { CAR_CAPACITY, CAR_SPEED, DOOR_TICKS, EXPRESS_CAPACITY, EXPRESS_SPEED, FAST_CAR } from './config';
 import type { Call, Car, Person, Shaft } from './types';
 
 export interface ElevatorHooks {
   person(id: number): Person;
   boarded(p: Person, s: Shaft): void;
   arrived(p: Person, s: Shaft, floor: number): void;
-  /** Leere Kabinen fahren morgens zurück in die Lobby. */
-  returnHome: boolean;
+  /** schnellere Motoren ab 3 Sternen */
+  fast: boolean;
+  /** Etage, auf der eine leere Kabine warten soll; null = bleibt, wo sie ist */
+  park(s: Shaft, car: number): number | null;
 }
+
+export const capacityOf = (s: Shaft) => (s.express ? EXPRESS_CAPACITY : CAR_CAPACITY);
+const speedOf = (s: Shaft, h: ElevatorHooks) => (s.express ? EXPRESS_SPEED : h.fast ? FAST_CAR : CAR_SPEED);
 
 const EPS = 1e-6;
 const key = (f: number, d: number) => `${f}:${d}`;
@@ -35,7 +40,7 @@ export function tickShaft(s: Shaft, h: ElevatorHooks) {
   }
   for (const c of s.calls) {
     const car = s.cars[c.car];
-    if (!car || car.r.length >= CAR_CAPACITY) c.car = bestCar(s, c, h);
+    if (!car || car.r.length >= capacityOf(s)) c.car = bestCar(s, c, h);
   }
   s.cars.forEach((car, i) => tickCar(s, car, i, h));
 }
@@ -56,7 +61,7 @@ function bestCar(s: Shaft, call: Call, h: ElevatorHooks): number {
       const far = car.d > 0 ? Math.max(car.p, ...stops) : Math.min(car.p, ...stops);
       dist = Math.abs(far - car.p) + Math.abs(far - call.f);
     }
-    const cost = dist / CAR_SPEED + stops.length * DOOR_TICKS + (car.r.length >= CAR_CAPACITY ? 80 : 0);
+    const cost = dist / speedOf(s, h) + stops.length * DOOR_TICKS + (car.r.length >= capacityOf(s) ? 80 : 0);
     if (cost < bestCost) { bestCost = cost; best = i; }
   });
   return best;
@@ -70,23 +75,23 @@ function tickCar(s: Shaft, car: Car, i: number, h: ElevatorHooks) {
   }
   let target = pickTarget(s, car, i, h);
   if (target === null) {
-    if (!h.returnHome || s.lo !== 0 || car.p < EPS) { car.d = 0; return; }
-    target = 0;
     car.d = 0;
+    target = h.park(s, i);
+    if (target === null || Math.abs(target - car.p) < EPS) return;
   }
   const delta = target - car.p;
-  if (Math.abs(delta) <= CAR_SPEED) {
+  if (Math.abs(delta) <= speedOf(s, h)) {
     car.p = target;
     arrive(s, car, target, h);
   } else {
-    car.p += Math.sign(delta) * CAR_SPEED;
+    car.p += Math.sign(delta) * speedOf(s, h);
   }
 }
 
 /** Sammelsteuerung: erst alles in Fahrtrichtung, dann umkehren. */
 function pickTarget(s: Shaft, car: Car, i: number, h: ElevatorHooks): number | null {
   const dests = car.r.map((id) => destOf(h.person(id)));
-  const calls = car.r.length >= CAR_CAPACITY ? [] : s.calls.filter((c) => c.car === i);
+  const calls = car.r.length >= capacityOf(s) ? [] : s.calls.filter((c) => c.car === i);
   if (!dests.length && !calls.length) return null;
   let dir = car.d;
   if (dir === 0) {
@@ -107,7 +112,7 @@ function pickTarget(s: Shaft, car: Car, i: number, h: ElevatorHooks): number | n
 function board(s: Shaft, car: Car, f: number, d: number, h: ElevatorHooks): number {
   const q = s.q[key(f, d)];
   let n = 0;
-  while (q?.length && car.r.length < CAR_CAPACITY) {
+  while (q?.length && car.r.length < capacityOf(s)) {
     const p = h.person(q.shift()!);
     car.r.push(p.id);
     h.boarded(p, s);

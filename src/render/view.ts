@@ -1,8 +1,9 @@
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { hourOf } from '../sim/clock';
-import { CAR_CAPACITY, DEFS, ESC_TICKS, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
-import type { Placement, Sim } from '../sim/sim';
+import { DEFS, ESC_TICKS, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
+import { capacityOf } from '../sim/elevator';
+import { heightOf, isLiftType, type Placement, type Sim } from '../sim/sim';
 import type { Person, Unit } from '../sim/types';
 import { createArt, FLOOR, SKY_H, SLAB, TILE, type Art } from './art';
 
@@ -130,7 +131,7 @@ export class View {
     this.flight = null;
     const a = this.toWorld(sx, sy);
     const { x, y } = this.cam;
-    this.cam.z = Math.max(0.6, Math.min(4, this.cam.z * factor));
+    this.cam.z = Math.max(0.4, Math.min(4, this.cam.z * factor));
     const b = this.toWorld(sx, sy);
     this.cam.x += a.x - b.x;
     this.cam.y += a.y - b.y;
@@ -182,7 +183,7 @@ export class View {
     const s = this.sim.state;
     const e = s.shafts.find((e) => f >= e.lo && f <= e.hi && x >= e.x - 0.4 && x < e.x + 3.4);
     if (e) return { k: 'shaft', id: e.id };
-    const u = s.units.find((u) => u.f === f && x >= u.x && x < u.x + u.w);
+    const u = s.units.find((u) => f >= u.f && f < u.f + heightOf(u.type) && x >= u.x && x < u.x + u.w);
     if (u) return { k: 'unit', id: u.id };
     const t = s.stairs.find((t) => (f === t.f || f === t.f + 1) && x >= t.x && x < t.x + 4);
     return t ? { k: 'stairs', id: t.id } : null;
@@ -239,7 +240,7 @@ export class View {
   // ───────────── Zeichnen
 
   private rebuildStatic() {
-    const { floors, units, shafts, stairs } = this.sim.state;
+    const { floors, under, units, shafts, stairs } = this.sim.state;
     const a = this.art;
     this.static.removeChildren().forEach((c) => c.destroy());
     this.rooms.clear();
@@ -254,26 +255,38 @@ export class View {
     for (const x of [l * TILE - 48, l * TILE - 84, l * TILE - 130, r * TILE + 26, r * TILE + 62, r * TILE + 116]) add(a.tree, x, -23);
     add(a.fence, l * TILE - 7, -19);
     add(a.fence, r * TILE, -19);
+    const taken = (f: number, x: number) => units.some((u) => f >= u.f && f < u.f + heightOf(u.type) && x >= u.x && x < u.x + u.w);
+    under.forEach((fl, i) => {
+      const f = -1 - i;
+      for (let x = fl.l; x < fl.r; x++) if (!taken(f, x)) add(a.empty, x * TILE, floorY(f));
+      for (const [x, w] of [[fl.l * TILE - 2, 2], [fl.r * TILE, 2]]) { const wall = add(a.pixel, x, floorY(f) - SLAB); wall.scale.set(w, FLOOR); wall.tint = 0x1b1a3a; }
+      const base = add(a.pixel, fl.l * TILE - 2, floorY(f) + FLOOR - SLAB);
+      base.scale.set((fl.r - fl.l) * TILE + 4, SLAB);
+      base.tint = 0x1b1a3a;
+    });
     floors.forEach((fl, f) => {
       const slab = add(a.pixel, fl.l * TILE - 1, floorY(f) - SLAB);
       slab.scale.set((fl.r - fl.l) * TILE + 2, SLAB);
       slab.tint = 0x1b1a3a;
       if (f === 0) for (let x = fl.l, i = 0; x < fl.r; x += 4, i++) add(a.lobby[(i * 2 + 1) % 3], x * TILE, floorY(0));
-      else for (let x = fl.l; x < fl.r; x++) if (!units.some((u) => u.f === f && x >= u.x && x < u.x + u.w)) add(a.empty, x * TILE, floorY(f));
+      else for (let x = fl.l; x < fl.r; x++) if (!taken(f, x)) add(a.empty, x * TILE, floorY(f));
       const up = floors[f + 1];
       for (let x = fl.l; x < fl.r; x++) if (!up || x < up.l || x >= up.r) add(a.roof, x * TILE, floorY(f) - SLAB - 1);
     });
     for (const u of units) {
-      this.rooms.set(u.id, { s: add(this.roomArt(u), u.x * TILE, floorY(u.f)), lit: 1 });
+      this.rooms.set(u.id, { s: add(this.roomArt(u), u.x * TILE, floorY(u.f + heightOf(u.type) - 1)), lit: 1 });
     }
     for (const t of stairs) add(t.esc ? a.escalator : a.stairs, t.x * TILE, floorY(t.f + 1));
-    for (const e of shafts) for (let f = e.lo; f <= e.hi; f++) add(e.service ? a.serviceShaft : a.shaft, e.x * TILE, floorY(f) - SLAB);
+    for (const e of shafts) for (let f = e.lo; f <= e.hi; f++) add(e.express ? a.expressShaft : e.service ? a.serviceShaft : a.shaft, e.x * TILE, floorY(f) - SLAB);
   }
 
   private roomArt(u: Unit): Texture {
     const a = this.art;
     if (u.type === 'hotel') return u.dirty ? a.hotelDirty : a.hotel[u.id % 3];
     if (!u.rented) return u.type === 'office' ? a.vacantOffice : a.vacantCondo;
+    // Alle paar Minuten steht ein Zug am Bahnsteig.
+    if (u.type === 'metro') return a.metro[this.sim.state.tick % 260 < 70 ? 1 : 0];
+    if (u.type === 'cinema') return a.cinema[(u.id + Math.floor(this.sim.state.tick / 45)) % 3];
     const set = a[u.type];
     return set[u.id % set.length];
   }
@@ -339,8 +352,9 @@ export class View {
       if (!r) continue;
       const t = this.roomArt(u);
       if (r.s.texture !== t) r.s.texture = t;
-      const open = u.type === 'security' || (u.type === 'food' && hour >= 7 && hour < 23)
-        || (u.type === 'shop' && u.rented && hour >= 9 && hour < 20) || (u.type === 'restaurant' && hour >= 16 && hour < 24);
+      const open = ['security', 'clinic', 'parking', 'recycling', 'metro', 'skylobby'].includes(u.type) || (u.type === 'food' && hour >= 7 && hour < 23)
+        || (u.type === 'shop' && u.rented && hour >= 9 && hour < 20) || (u.type === 'restaurant' && hour >= 16 && hour < 24)
+        || (u.type === 'cinema' && hour >= 12 && hour < 24);
       const want = busy.has(u.id) || open ? 1 : 0;
       r.lit += (want - r.lit) * Math.min(1, ms / 250);
       r.s.tint = lerpColor(lerpColor(0xc4c4d8, 0x565684, dark), 0xffffff, r.lit);
@@ -361,7 +375,7 @@ export class View {
       const v = this.sim.liveStress(p);
       const mood = v >= STRESS_HIGH ? 2 : v >= STRESS_TENSE ? 1 : 0;
       const s = this.pool(this.folk, pi++);
-      s.texture = this.art.people[p.kind === 'staff' ? 8 : p.id % 8][mood][moving ? (walkStep + p.id) % 2 : 0];
+      s.texture = this.art.people[p.kind === 'vip' ? 9 : p.kind === 'staff' ? 8 : p.id % 8][mood][moving ? (walkStep + p.id) % 2 : 0];
       s.position.set(Math.round(x), Math.round(y) - 11);
       if (mark && mood === 2) {
         const b = this.pool(this.marks, mi++);
@@ -375,14 +389,14 @@ export class View {
         // Mehrere Kabinen teilen sich einen Schacht und werden leicht versetzt gezeigt.
         const off = e.cars.length > 1 ? (i % 3) - 1 : 0;
         const s = this.pool(this.cars, ci);
-        s.texture = (e.service ? this.art.serviceCar : this.art.car)[c.door > 0 ? 1 : 0];
+        s.texture = (e.express ? this.art.expressCar : e.service ? this.art.serviceCar : this.art.car)[c.door > 0 ? 1 : 0];
         s.position.set(e.x * TILE + 2 + off, y);
         const g = this.pool(this.halos, ci++);
         g.texture = this.art.halo;
         g.position.set(e.x * TILE + 12 - 32, y - 22);
         g.alpha = 0.08 + 0.3 * dark;
-        c.r.slice(0, CAR_CAPACITY).forEach((id, n) => {
-          drawPerson(this.sim.person(id), e.x * TILE + 3 + off + (n % 6) * 2.6, y + FLOOR - SLAB - (n >= 6 ? 1 : 0), false, false);
+        c.r.slice(0, capacityOf(e)).forEach((id, n) => {
+          drawPerson(this.sim.person(id), e.x * TILE + 3 + off + (n % 6) * 2.6, y + FLOOR - SLAB - Math.floor(n / 6), false, false);
         });
       });
     }
@@ -390,8 +404,10 @@ export class View {
     // Leute
     const tl = this.toWorld(0, 0);
     const br = this.toWorld(w, h);
+    // Wer oben an einem zweistöckigen Saal vorbeigeht, läuft hinter der Wand.
+    const halls = st.units.filter((u) => heightOf(u.type) > 1);
     for (const p of st.people) {
-      if (p.st === 'out' || p.st === 'ride') continue;
+      if (p.st === 'out' || p.st === 'ride' || halls.some((u) => p.f === u.f + 1 && p.x > u.x && p.x < u.x + u.w)) continue;
       let y = -p.f * FLOOR;
       let x = p.x * TILE;
       if (p.st === 'stairs' && p.leg?.k === 'stairs') {
@@ -431,8 +447,9 @@ export class View {
       const level = v >= STRESS_HIGH ? 2 : v >= STRESS_TENSE ? 1 : 0;
       const s = this.pool(this.heatFill, i++);
       s.texture = this.art.pixel;
-      s.position.set(u.x * TILE, floorY(u.f));
-      s.scale.set(u.w * TILE, FLOOR - SLAB);
+      const hh = heightOf(u.type);
+      s.position.set(u.x * TILE, floorY(u.f + hh - 1));
+      s.scale.set(u.w * TILE, hh * FLOOR - SLAB);
       s.tint = real ? [0x2fd07a, 0xffa030, 0xff3a50][level] : 0x14132e;
       s.alpha = real ? 0.55 : 0.6;
       if (!real) continue;
@@ -451,7 +468,7 @@ export class View {
       g.rect(x * TILE - 1, -(hi + 1) * FLOOR + SLAB - 1, w * TILE + 2, (hi - lo + 1) * FLOOR - SLAB + 2).stroke({ width: 2, color, alignment: 0.5 });
     if (this.selected) {
       const { k, id } = this.selected;
-      if (k === 'unit') { const u = this.sim.unit(id); if (u) frame(u.x, u.f, u.f, u.w, 0xffffff); }
+      if (k === 'unit') { const u = this.sim.unit(id); if (u) frame(u.x, u.f, u.f + heightOf(u.type) - 1, u.w, 0xffffff); }
       if (k === 'shaft') { const e = this.sim.shaft(id); if (e) frame(e.x, e.lo, e.hi, 3, 0xffffff); }
       if (k === 'stairs') { const t = s.stairs.find((t) => t.id === id); if (t) frame(t.x, t.f, t.f + 1, 4, 0xffffff); }
     }
@@ -468,12 +485,12 @@ export class View {
       sp.tint = ok ? 0xb8ffd8 : 0xff9aa0;
       this.ghostBox.addChild(sp);
     };
-    const lift = gh.type === 'elevator' || gh.type === 'service';
-    if (gh.type === 'elevator' || gh.type === 'service') for (let f = lo; f <= hi; f++) put(gh.type === 'service' ? a.serviceShaft : a.shaft, f);
+    const lift = isLiftType(gh.type);
+    if (gh.type === 'elevator' || gh.type === 'service' || gh.type === 'express') for (let f = lo; f <= hi; f++) put(gh.type === 'express' ? a.expressShaft : gh.type === 'service' ? a.serviceShaft : a.shaft, f);
     else if (gh.type === 'stairs' || gh.type === 'escalator') put(a[gh.type], gh.f + 1);
     else if (gh.type === 'lobby') put(a.lobby[0], 0);
-    else put(a[gh.type][0], gh.f);
-    if (lift) { const c = new Sprite((gh.type === 'service' ? a.serviceCar : a.car)[0]); c.position.set(gh.x * TILE + 2, floorY(0)); this.ghostBox.addChild(c); }
-    frame(gh.x, lo, hi, DEFS[gh.type].w, ok ? 0x5dffac : 0xff4a5a);
+    else put(a[gh.type][0], gh.f + heightOf(gh.type) - 1);
+    if (lift) { const c = new Sprite((gh.type === 'express' ? a.expressCar : gh.type === 'service' ? a.serviceCar : a.car)[0]); c.position.set(gh.x * TILE + 2, floorY(lo)); this.ghostBox.addChild(c); }
+    frame(gh.x, lo, Math.max(hi, isLiftType(gh.type) ? lo : lo + heightOf(gh.type) - 1), DEFS[gh.type].w, ok ? 0x5dffac : 0xff4a5a);
   }
 }

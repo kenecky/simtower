@@ -1,6 +1,6 @@
 # Plan: Turm-Aufbauspiel fürs Handy
 
-Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappe 1 ist am Handy getestet, Etappe 2 ist gebaut und wartet auf den Test.
+Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappen 1 und 2 sind am Handy getestet, Etappe 3 ist gebaut und wartet auf den Test.
 
 ## Entscheidungen
 
@@ -57,8 +57,17 @@ Für den 3. Stern braucht man 500 Bewohner und einen Sicherheitsdienst. Mit dem 
 
 Nach dem Test von Etappe 1 geändert: Menüs lassen sich nach unten wischen, das Spiel läuft bei jeder Stufe um ein Drittel langsamer. Alle Klänge entstehen aus Code, es gibt keine Tondateien.
 
-### 3. Bis 5 Sterne
+### 3. Bis 5 Sterne (gebaut)
 Express-Aufzug und Umsteige-Lobbys, Aufzug-Zeitpläne, Kino, Partysaal, Parkhaus, Klinik, Recycling, U-Bahn, VIP-Besuch.
+
+- **4. Stern:** 750 Bewohner, Klinik, Recycling und ein zufriedener VIP
+- **5. Stern:** 1.100 Bewohner, Kino und U-Bahn
+- Drei Untergeschosse ab 3 Sternen. Bauhöhe: 29 Etagen, ab 3 Sternen 44, ab 4 Sternen 59.
+- Normale Schächte überspannen höchstens 33 Etagen. Höher geht es nur mit Umsteigen.
+- Umsteige-Lobbys sind ab Etage 10 erlaubt, mit 10 Etagen Abstand. Im Original lagen sie fest auf jeder 15. Etage. So passt es auch in schon gebaute Türme.
+- Positiv statt strafend: Parkplätze bringen mehr Miete, statt dass Büros ohne Parkplatz ausziehen.
+
+Nach dem Test von Etappe 2 geändert: Der Turm bleibt stehen, wenn ein Menü schließt. Für die Lobby wählt man die Seite per Knopf, und Pfosten zeigen das Ende des Bauplatzes.
 
 ### 4. Langzeitspaß
 Feuer, Bombendrohung, Schatzfunde, großes Finale im 100. Stock, dazu eigene Ideen (siehe unten).

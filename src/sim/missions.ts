@@ -26,6 +26,15 @@ export const MISSIONS: Record<string, MissionDef> = {
   security: { title: () => 'Hole den Sicherheitsdienst', hint: 'Er schützt 10 Etagen darüber und darunter vor Dieben. Für den 3. Stern brauchst du ihn.', value: (s) => s.count('security') },
   restaurant: { title: () => 'Eröffne ein Restaurant', hint: 'Abends essen hier Hotelgäste, Bewohner und Leute aus der Stadt. Es ist laut, also weg von Wohnungen.', value: (s) => s.count('restaurant') },
   customers: { title: (n) => `${n} Kunden in den Läden`, hint: 'Am Wochenende ist am meisten los.', value: (s) => s.state.totals.customers, relative: true },
+  parking: { title: () => 'Baue ein Parkhaus', hint: 'Unter „Bauen“ bei „Dienste“. Es liegt unter der Lobby. Verlängere danach einen Aufzug nach unten oder baue eine Treppe.', value: (s) => s.count('parking') },
+  clinic: { title: () => 'Baue eine Klinik', hint: 'Ab 3 Sternen wird manchmal jemand krank. Ohne Klinik gibt das viel Stress.', value: (s) => s.count('clinic') },
+  recycling: { title: () => 'Baue ein Recycling', hint: 'Bei „Dienste“, unter der Erde. Liegt Müll herum, kommen weniger Mieter.', value: (s) => s.count('recycling') },
+  skylobby: { title: () => 'Baue eine Umsteige-Lobby', hint: 'Bei „Verkehr“, ab Etage 10. Hier hält der Expressaufzug, und das Warten stört nur halb so sehr.', value: (s) => s.count('skylobby') },
+  express: { title: () => 'Baue einen Expressaufzug', hint: 'Er hält nur in der Lobby, in Umsteige-Lobbys und unter der Erde, ist dafür aber viel schneller.', value: (s) => s.state.shafts.filter((e) => e.express).length },
+  cinema: { title: () => 'Eröffne ein Kino', hint: 'Es ist zwei Etagen hoch und laut. Ein neuer Film lockt mehr Gäste an.', value: (s) => s.count('cinema') },
+  vip: { title: () => 'Stelle einen VIP zufrieden', hint: 'Er braucht ein sauberes, ruhiges Hotelzimmer und kurze Wege. Er kündigt sich morgens an.', value: (s) => (s.state.vip.ok ? 1 : 0) },
+  party: { title: () => 'Eröffne einen Partysaal', hint: 'Mittags kommen 40 Gäste auf einmal. Halte genug Kabinen bereit.', value: (s) => s.count('party') },
+  metro: { title: () => 'Baue eine U-Bahn-Station', hint: 'Bei „Verkehr“. Sie liegt ganz unten in UG 3 und braucht eine Verbindung nach oben.', value: (s) => s.count('metro') },
   calm: { title: (n) => `${n} entspannte Mieter`, hint: 'Ein Büro oder eine Wohnung mit Stress unter 80 zählt als entspannt.', value: (s) => s.calmUnits },
 };
 
@@ -53,8 +62,25 @@ const INTRO: [key: string, goal: number, reward: number][] = [
   ['calm', 30, 150_000],
   ['pop', 500, 400_000],
 ];
+/** Aufträge ab 3 Sternen: Schlüssel, Ziel, Belohnung, nötige Sterne */
+const ADVANCED: [key: string, goal: number, reward: number, stars: number][] = [
+  ['parking', 1, 80_000, 3],
+  ['recycling', 1, 120_000, 3],
+  ['clinic', 1, 100_000, 3],
+  ['skylobby', 1, 100_000, 3],
+  ['express', 1, 250_000, 3],
+  ['cinema', 1, 200_000, 3],
+  ['vip', 1, 200_000, 3],
+  ['pop', 750, 400_000, 3],
+  ['party', 1, 200_000, 4],
+  ['metro', 1, 500_000, 4],
+  ['calm', 80, 300_000, 4],
+  ['pop', 1100, 1_000_000, 4],
+];
 /** Erster Auftrag nach dem 2. Stern */
 export const STAGE2 = 11;
+/** Ab hier folgen die Aufträge für 3 Sterne */
+export const STAGE3 = INTRO.length;
 
 const make = (s: Sim, step: number, key: string, goal: number, reward: number): MissionState => ({
   step, key, goal, reward, base: MISSIONS[key].relative ? MISSIONS[key].value(s) : 0,
@@ -62,6 +88,11 @@ const make = (s: Sim, step: number, key: string, goal: number, reward: number): 
 
 export function missionFor(s: Sim, step: number): MissionState {
   if (step < INTRO.length) return make(s, step, ...INTRO[step]);
+  const next = ADVANCED[s.state.adv];
+  if (next && s.state.stars >= next[3]) {
+    s.state.adv++;
+    return make(s, step, next[0], next[1], next[2]);
+  }
   const round = step - INTRO.length;
   const up = (n: number, by: number) => Math.ceil((n + by) / 10) * 10;
   switch (round % 6) {

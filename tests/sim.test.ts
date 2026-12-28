@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { clockText, hourOf, isWeekend } from '../src/sim/clock';
-import { CAR_CAPACITY, DEFS, MAX_LEAVE_SHARE, START_CASH, TICKS_PER_DAY, type BuildType } from '../src/sim/config';
+import { DEFS, MAX_LEAVE_SHARE, START_CASH, TICKS_PER_DAY, type BuildType } from '../src/sim/config';
+import { capacityOf } from '../src/sim/elevator';
 import { missionView } from '../src/sim/missions';
 import { Sim } from '../src/sim/sim';
 import { run } from './bot';
@@ -129,15 +130,20 @@ test('Aufträge laufen weiter und zahlen aus', () => {
 function chaos(s: Sim, seed: number, steps: number, check: boolean) {
   let r = seed;
   const rnd = (n: number) => (r = (r * 48271) % 2147483647) % n;
-  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo', 'hotel', 'hotel', 'shop', 'restaurant', 'cleaning', 'security', 'escalator', 'service'];
+  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo', 'hotel', 'hotel', 'shop', 'restaurant', 'cleaning', 'security', 'escalator', 'service', 'cinema', 'party', 'clinic', 'parking', 'recycling', 'metro', 'skylobby', 'express', 'elevator'];
   for (let i = 0; i < steps; i++) {
     s.state.cash = Math.max(s.state.cash, 2_000_000);
-    for (let k = 0; k < 4; k++) s.build(types[rnd(types.length)], rnd(9), rnd(48));
+    for (let k = 0; k < 4; k++) {
+      const t = types[rnd(types.length)];
+      const f = t === 'metro' ? -3 : DEFS[t].under ? -1 - rnd(3) : t === 'skylobby' ? 10 + rnd(4) : rnd(s.state.stars > 2 ? 16 : 9) - (t === 'stairs' && s.state.stars > 2 ? rnd(4) : 0);
+      s.build(t, f, rnd(s.plot.r - s.plot.l) + s.plot.l);
+    }
     const { shafts, units, stairs } = s.state;
     if (shafts.length) {
       const e = shafts[rnd(shafts.length)];
       s.extend(e.id, 1);
       s.addCar(e.id);
+      if (s.state.stars > 2) { s.extend(e.id, -1); if (rnd(8) === 0) s.shrink(e.id, rnd(2) ? 1 : -1); s.setPlan(e.id, rnd(3), rnd(4)); }
       if (rnd(12) === 0) s.demolish(e.id);
     }
     if (units.length && rnd(4) === 0) s.demolish(units[rnd(units.length)].id);
@@ -147,7 +153,7 @@ function chaos(s: Sim, seed: number, steps: number, check: boolean) {
     const ids = new Set(s.state.people.map((p) => p.id));
     for (const e of s.state.shafts) {
       for (const c of e.cars) {
-        expect(c.r.length).toBeLessThanOrEqual(CAR_CAPACITY);
+        expect(c.r.length).toBeLessThanOrEqual(capacityOf(e));
         expect(c.p).toBeGreaterThanOrEqual(e.lo);
         expect(c.p).toBeLessThanOrEqual(e.hi);
         for (const id of c.r) expect(s.person(id).st).toBe('ride');
@@ -179,9 +185,17 @@ test.each([12, 223, 3334, 44445])('auch mit allen Räumen ab 2 Sternen (%i)', (s
   chaos(s, seed, 160, true);
 });
 
+test.each([13, 224, 3335, 44446])('auch mit Untergeschossen und Express ab 3 Sternen (%i)', (seed) => {
+  const s = new Sim(undefined, seed);
+  s.state.stars = 4;
+  s.state.vip.day = 1;
+  chaos(s, seed, 160, true);
+});
+
 test('gleicher Start ergibt gleiches Ergebnis, auch nach dem Laden', () => {
   const a = new Sim(undefined, 5);
-  a.state.stars = 2;
+  a.state.stars = 4;
+  a.state.vip.day = 1;
   chaos(a, 5, 60, false);
   const b = copy(a);
   chaos(a, 9, 40, false);
@@ -292,10 +306,173 @@ describe('Etappe 2', () => {
     for (const t of old.stairs) delete t.esc;
     old.stars = 2;
     const n = new Sim(old);
-    expect(n.upgraded).toBe(true);
+    expect(n.upgraded).toBe(1);
     expect(missionView(n).title).toContain('Hotelzimmer');
     run(n, TICKS_PER_DAY * 4);
     expect(Number.isFinite(n.state.cash)).toBe(true);
     expect(n.state.history.length).toBe(1);
+  });
+});
+
+describe('Etappe 3', () => {
+  const tower = (stars = 3) => {
+    const s = new Sim(undefined, 3);
+    s.state.stars = stars;
+    s.state.cash = 20_000_000;
+    return s;
+  };
+  /** Turm mit Aufzug und leeren Büros bis zur Etage top */
+  const tall = (top: number) => {
+    const s = tower();
+    s.build('elevator', 0, 20);
+    for (let f = 1; f <= top; f++) if (f !== 28) s.build('condo', f, 24);
+    if (top > 28) { s.state.floors[28] = { l: 20, r: 32 }; for (let f = 29; f <= top; f++) s.build('condo', f, 24); }
+    while (s.state.shafts[0].hi < Math.min(top, 30) && s.extend(s.state.shafts[0].id, 1));
+    return s;
+  };
+  test('unter der Erde geht nur, was dorthin gehört', () => {
+    const s = tower();
+    expect(s.check('office', -1, 10).ok).toBe(false);
+    expect(s.check('parking', 1, 10).reason).toBe('Gehört unter die Erde');
+    expect(s.check('metro', -3, 10).reason).toBe('Gibt es ab 4 Sternen');
+    expect(s.check('parking', -4, 10).ok).toBe(false);
+    s.build('parking', -3, 10);
+    expect(s.state.under.length).toBe(3);
+    expect(tower(2).check('parking', -1, 10).ok).toBe(false);
+  });
+  test('ein Büro mit Parkplatz zahlt mehr Miete, wenn das Parkhaus erreichbar ist', () => {
+    const s = tower();
+    s.build('stairs', 0, 20);
+    const o = s.unit(s.build('office', 1, 10)!)!;
+    run(s, 900);
+    expect(o.rented).toBe(true);
+    s.build('parking', -1, 24);
+    expect(s.rentOf(o)).toBe(10_000);
+    s.build('stairs', -1, 16);
+    expect(s.rentOf(o)).toBe(12_500);
+    run(s, TICKS_PER_DAY - (s.state.tick % TICKS_PER_DAY) + 500);
+    expect(s.state.people.some((p) => p.kind === 'worker' && p.gate > 0)).toBe(true);
+  });
+  test('der Express hält nur in Lobbys, darüber braucht es einen zweiten Aufzug', () => {
+    const s = tall(36);
+    expect(s.check('express', 0, 14).reason).toBe('Baue zuerst eine Umsteige-Lobby');
+    expect(s.check('skylobby', 5, 32).ok).toBe(false);
+    expect(s.build('skylobby', 28, 24)).not.toBeNull();
+    expect(s.check('skylobby', 33, 24).reason).toContain('Abstand');
+    const e = s.build('express', 0, 14);
+    expect(e).not.toBeNull();
+    expect(s.stopsOf(s.shaft(e!)!)).toEqual([0, 28]);
+    expect(s.reachable(35)).toBe(false);
+    expect(s.build('elevator', 28, 17)).not.toBeNull();
+    expect(s.reachable(35)).toBe(true);
+    s.demolish(s.state.units.find((u) => u.type === 'skylobby')!.id);
+    expect(s.stopsOf(s.shaft(e!)!)).toEqual([0]);
+  });
+  test('Schächte lassen sich oben und unten kürzen, ohne dass jemand verloren geht', () => {
+    const s = tall(12);
+    run(s, TICKS_PER_DAY + 200);
+    const n = s.state.people.length;
+    const e = s.state.shafts[0];
+    expect(s.shrink(e.id, 1)).toBe(true);
+    expect(e.hi).toBe(11);
+    expect(s.state.people.length).toBe(n);
+    expect(s.reachable(12)).toBe(false);
+  });
+  test('leere Kabinen warten dort, wo der Zeitplan es sagt', () => {
+    const s = tower();
+    const id = s.build('elevator', 0, 20)!;
+    for (let f = 1; f < 10; f++) { s.build('stairs', f, 26); s.extend(id, 1); }
+    const e = s.shaft(id)!;
+    s.addCar(id);
+    s.setPlan(id, 0, 3);
+    run(s, 300);
+    expect(e.cars.map((c) => c.p)).toEqual([e.hi, e.hi]);
+    s.setPlan(id, 1, 2);
+    run(s, 300);
+    expect(new Set(e.cars.map((c) => c.p)).size).toBe(2);
+    s.setPlan(id, 2, 1);
+    run(s, 1200);
+    expect(e.cars.map((c) => c.p)).toEqual([0, 0]);
+  });
+  test('eine volle U-Bahn-Station lähmt den Turm nicht', () => {
+    const s = tower(4);
+    s.build('elevator', 0, 20);
+    while (s.extend(s.state.shafts[0].id, -1));
+    for (let f = 1; f < 8; f++) { for (const x of [8, 14, 23, 29]) s.build('office', f, x); s.extend(s.state.shafts[0].id, 1); }
+    s.build('metro', -3, 24);
+    let most = 0;
+    let below = 0;
+    for (let i = 0; i < 40; i++) {
+      run(s, 200);
+      most = Math.max(most, s.state.people.filter((p) => p.st === 'wait' && p.f === -3).length);
+      below += s.state.people.filter((p) => p.f === -3 && p.st !== 'out').length;
+    }
+    expect(below).toBeGreaterThan(0);
+    expect(most).toBeLessThan(60);
+  });
+  test('ein neuer Film bringt mehr Gäste ins Kino', () => {
+    const s = tower();
+    s.build('stairs', 0, 20); s.build('stairs', 1, 20);
+    const u = s.unit(s.build('cinema', 1, 26)!)!;
+    expect(s.build('office', 2, 26)).toBeNull();
+    u.film = 12;
+    run(s, TICKS_PER_DAY * 2);
+    const old = u.guestsYesterday;
+    s.setFilm(u.id, true);
+    run(s, TICKS_PER_DAY);
+    expect(u.guestsYesterday).toBeGreaterThan(old * 1.8);
+  });
+  test('ohne Recycling stapelt sich Müll und schadet dem Ruf', () => {
+    const s = tower();
+    s.build('stairs', 0, 20);
+    for (let f = 1; f < 4; f++) s.build('stairs', f, 20);
+    for (let i = 0; i < 60; i++) s.state.units.push({ ...s.state.units[0], id: 9000 + i, type: 'office', f: 1, x: 0, w: 6, tier: 0, rented: true, bad: 0, fresh: false, coolUntil: 0, paid: 0, used: false, guests: 0, guestsYesterday: 0, seats: 0, dirty: false, score: 0 });
+    expect(s.population).toBe(360);
+    run(s, TICKS_PER_DAY * 3);
+    expect(s.state.trash).toBe(3);
+    expect(s.reputation).toBeCloseTo(0.82);
+    s.build('recycling', -1, 10); s.build('stairs', -1, 24);
+    run(s, TICKS_PER_DAY);
+    expect(s.state.trash).toBe(0);
+  });
+  test('ein VIP ist mit ruhigem Zimmer zufrieden, sonst nicht', () => {
+    for (const quiet of [true, false]) {
+      const s = tower();
+      s.state.vip.day = 1;
+      s.build('stairs', 0, 20);
+      s.build('hotel', 1, 26);
+      if (!quiet) s.build('food', 1, 30);
+      run(s, TICKS_PER_DAY + 700);
+      expect(s.state.vip.last).toContain(quiet ? 'zufrieden' : 'Zu laut');
+      expect(s.state.vip.ok).toBe(quiet);
+      expect(s.state.vip.day).toBeGreaterThan(3);
+    }
+  });
+  test('zur Feier kommen viele Gäste gleichzeitig und zahlen', () => {
+    const s = tower(4);
+    s.build('stairs', 0, 20); s.build('stairs', 1, 20);
+    s.build('party', 1, 26);
+    run(s, 1500);
+    expect(s.state.people.filter((p) => p.kind === 'guest' && p.st === 'in').length).toBe(40);
+    run(s, TICKS_PER_DAY - 1500);
+    expect(s.state.ledger.fun).toBeGreaterThan(15_000);
+  });
+  test('Spielstände aus Etappe 2 laufen weiter', () => {
+    const s = new Sim(undefined, 7);
+    s.build('elevator', 0, 20);
+    s.build('office', 1, 10);
+    run(s, 900);
+    const old = JSON.parse(JSON.stringify(s.state));
+    for (const k of ['under', 'adv', 'trash', 'vip']) delete old[k];
+    delete old.ledger.fun;
+    for (const e of old.shafts) { delete e.express; delete e.plan; }
+    for (const p of old.people) delete p.gate;
+    old.stars = 3;
+    const n = new Sim(old);
+    expect(n.upgraded).toBe(2);
+    expect(missionView(n).title).toContain('Parkhaus');
+    run(n, TICKS_PER_DAY * 4);
+    expect(Number.isFinite(n.state.cash)).toBe(true);
+    expect(n.population).toBe(6);
   });
 });

@@ -84,16 +84,16 @@ function pixelText(g: Ctx, s: string, cx: number, base: number, color: string) {
 const WALL = { office: '#6b6a8f', condo: '#a8653f', food: '#c98a35', vacant: '#2b2b56', hotel: '#7a3f63', shop: '#3f7f86', restaurant: '#7d2f3c', service: '#5b6b86', lobby: '#c69a5a' };
 const WOOD = '#6e3f36';
 
-function room(w: number, wall: string, paint: (g: Ctx, b: number) => void): Texture {
-  return make(w, ROOM_H, (g) => {
-    rect(g, 0, 0, w, ROOM_H, wall);
-    for (let i = 0; i < ROOM_H; i++) {
-      g.globalAlpha = (0.4 * i) / ROOM_H;
+function room(w: number, wall: string, paint: (g: Ctx, b: number) => void, H = ROOM_H): Texture {
+  return make(w, H, (g) => {
+    rect(g, 0, 0, w, H, wall);
+    for (let i = 0; i < H; i++) {
+      g.globalAlpha = (0.4 * i) / H;
       rect(g, 0, i, w, 1, '#1a1038');
     }
     g.globalAlpha = 1;
-    paint(g, ROOM_H);
-    rect(g, 0, 0, 1, ROOM_H, '#1b1a3a');
+    paint(g, H);
+    rect(g, 0, 0, 1, H, '#1b1a3a');
   });
 }
 
@@ -193,6 +193,74 @@ const security = () => room(48, '#3f4a72', (g, b) => {
   box(g, 3, b - 5, 27, 5, WOOD);
   box(g, 36, b - 11, 8, 8, '#e8c04a'); box(g, 38, b - 9, 4, 4, '#a87820');
 });
+const TALL = FLOOR * 2 - SLAB;
+/** Kino: Leinwand mit wechselndem Bild, Sitzreihen, Projektorlicht */
+const cinema = (v: number) => room(112, '#3a2352', (g, b) => {
+  box(g, 6, 6, 50, 27, '#15143a');
+  const [sky, hill, hero] = [['#ff9d5c', '#7c2f7c', '#ffe27a'], ['#8fd0ff', '#3f9a68', '#f3ead8'], ['#171348', '#5a7fc0', '#ff4a5a']][v];
+  rect(g, 8, 8, 46, 23, sky);
+  for (let i = 0; i < 46; i++) { const h = Math.round(6 + 4 * Math.sin(i / 6 + v)); rect(g, 8 + i, 31 - h, 1, h, hill); }
+  disc(g, 40 - v * 6, 15, 4, hero);
+  rect(g, 20 + v * 5, 21, 3, 6, '#17142e'); disc(g, 21 + v * 5, 19, 1, '#f2c9a0');
+  glow(g, 31, 20, 34, sky, 0.4);
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.1; g.fillStyle = '#ffffff';
+  g.beginPath(); g.moveTo(104, 8); g.lineTo(55, 8); g.lineTo(55, 31); g.fill(); g.restore();
+  box(g, 101, 5, 8, 6, '#5a6e84');
+  for (let i = 0; i < 8; i++) { const x = 14 + i * 11; box(g, x, b - 8, 6, 8, '#c83048'); box(g, x + 1, b - 9, 4, 2, '#ff6a7a'); }
+  for (let x = 4; x < 108; x += 8) { rect(g, x, 2, 2, 1, '#ffe27a'); }
+}, TALL);
+const party = () => room(96, '#54306e', (g, b) => {
+  for (const [x, c] of [[14, '#ff5a9a'], [48, '#ffd166'], [82, '#5fd8ff']] as const) glow(g, x, 12, 34, c, 0.45);
+  rect(g, 48, 0, 1, 6, '#c3b2ff'); disc(g, 48, 10, 5, '#d8dcff');
+  for (const [x, y] of [[46, 8], [50, 9], [47, 12], [51, 12]]) rect(g, x, y, 1, 1, '#ffffff');
+  for (let x = 2, i = 0; x < 94; x += 6, i++) { const y = 3 + Math.round(3 * Math.sin((x / 94) * Math.PI)); rect(g, x, y, 4, 3, ['#ff8fa8', '#ffd166', '#8fe0ff', '#a8e87a'][i % 4]); rect(g, x + 1, y + 3, 2, 1, ['#ff8fa8', '#ffd166', '#8fe0ff', '#a8e87a'][i % 4]); }
+  box(g, 4, b - 11, 24, 11, '#2c2050');
+  box(g, 8, b - 17, 16, 6, '#1b1a3a'); disc(g, 12, b - 14, 2, '#ff5a9a'); disc(g, 20, b - 14, 2, '#5fd8ff');
+  for (const x of [40, 60, 78]) { box(g, x, b - 8, 12, 2, '#fff8ee'); rect(g, x + 5, b - 6, 2, 6, '#4a3038'); rect(g, x + 2, b - 11, 1, 3, '#ffe27a'); rect(g, x + 8, b - 11, 1, 3, '#ff8fa8'); }
+  for (const [x, c] of [[34, '#ff5a6a'], [38, '#ffd166'], [92, '#8fe0ff']] as const) { disc(g, x, b - 24, 3, c); rect(g, x, b - 21, 1, 9, '#c9c0ff'); }
+}, TALL);
+const clinic = () => room(64, '#5f9aa0', (g, b) => {
+  lamp(g, 20, 2, 26); lamp(g, 50, 2, 22);
+  box(g, 27, 3, 10, 9, '#ffffff'); rect(g, 31, 4, 2, 7, '#e03048'); rect(g, 28, 6, 8, 2, '#e03048');
+  for (const x of [5, 43]) { box(g, x, b - 6, 15, 3, '#ffffff'); rect(g, x + 1, b - 3, 1, 3, '#d8e4ec'); rect(g, x + 13, b - 3, 1, 3, '#d8e4ec'); box(g, x, b - 8, 4, 2, '#a8d8ff'); box(g, x + 6, b - 7, 9, 3, '#6fc0b0'); }
+  rect(g, 23, b - 13, 1, 13, '#d8e4ec'); box(g, 21, b - 14, 4, 4, '#a8ffd8');
+});
+const parking = (v: number) => room(96, '#4a4a5e', (g, b) => {
+  for (const x of [16, 48, 80]) { rect(g, x - 6, 1, 12, 1, '#f4f8ff'); glow(g, x, 2, 20, '#cfe0ff', 0.45); }
+  rect(g, 0, b - 2, 96, 2, '#34344a');
+  for (const x of [1, 32, 63, 94]) rect(g, x, b - 3, 1, 3, '#ffe27a');
+  box(g, 30, 3, 4, b - 5, '#6a6a80'); box(g, 61, 3, 4, b - 5, '#6a6a80');
+  pixelText(g, 'P', 47, 11, '#8fd0ff');
+  [4, 37, 68].forEach((x, i) => { if (v === 2 && i === 1) return;
+    const c = ['#d84a4a', '#4a8ad8', '#e8b04a', '#5ab07a', '#d8dcec'][(v * 2 + i) % 5];
+    box(g, x, b - 7, 23, 5, c); box(g, x + 5, b - 11, 12, 4, c); rect(g, x + 6, b - 10, 4, 3, '#bfe6ff'); rect(g, x + 12, b - 10, 4, 3, '#bfe6ff');
+    disc(g, x + 5, b - 2, 2, '#15142a'); disc(g, x + 18, b - 2, 2, '#15142a'); rect(g, x + 22, b - 6, 1, 1, '#ffe27a'); });
+});
+const recycling = () => room(80, '#46604e', (g, b) => {
+  lamp(g, 20, 2, 24); lamp(g, 60, 2, 24);
+  [['#4a8ad8', 4], ['#e8b04a', 17], ['#5ab07a', 30]].forEach(([c, x]) => { box(g, x as number, b - 9, 10, 9, c as string); box(g, (x as number) - 1, b - 11, 12, 2, darker(c as string, 0.2)); rect(g, (x as number) + 3, b - 6, 4, 3, '#ffffff'); });
+  box(g, 46, b - 6, 30, 3, '#2c3040'); for (let x = 48; x < 76; x += 6) disc(g, x, b - 2, 1, '#8a94b8');
+  for (const [x, c] of [[48, '#d8c8a0'], [56, '#8fd0ff'], [64, '#d8c8a0']] as const) box(g, x, b - 10, 5, 4, c);
+  box(g, 70, b - 16, 8, 10, '#7a8a94'); rect(g, 72, b - 14, 4, 2, '#a8ffd8');
+});
+const metro = (train: boolean) => room(128, '#50607e', (g, b) => {
+  for (let x = 8; x < 128; x += 28) { rect(g, x - 5, 1, 14, 1, '#fff6d8'); glow(g, x + 2, 2, 20, '#fff0c0', 0.4); }
+  for (let x = 0; x < 128; x += 6) for (let y = 4; y < 12; y += 4) rect(g, x + (y % 8 ? 0 : 3), y, 5, 3, '#5f7294');
+  rect(g, 0, b - 2, 128, 2, '#d8c04a');
+  if (train) {
+    box(g, 6, b - 15, 116, 12, '#e04a4a'); rect(g, 6, b - 6, 116, 1, '#ffffff');
+    for (let x = 12; x < 116; x += 13) { rect(g, x, b - 13, 8, 5, '#fff0b8'); }
+    for (const x of [36, 75]) { rect(g, x, b - 14, 7, 10, '#8a94b8'); rect(g, x + 3, b - 14, 1, 10, '#2c3040'); }
+    glow(g, 64, b - 9, 40, '#ffe2a0', 0.25);
+  } else { rect(g, 0, b - 6, 128, 4, '#1b1a30'); rect(g, 0, b - 5, 128, 1, '#8a94b8'); box(g, 52, b - 15, 24, 8, '#2f5dee'); pixelText(g, 'U', 65, b - 7, '#ffffff'); }
+});
+const skylobby = () => room(64, '#b98a5a', (g, b) => {
+  lamp(g, 16, 2, 28); lamp(g, 48, 2, 28);
+  for (const x of [0, 28, 60]) box(g, x, 0, 4, ROOM_H, '#8a5f44');
+  windowHole(g, 7, 3, 18, 8); windowHole(g, 37, 3, 18, 8);
+  for (const x of [9, 40]) { box(g, x, b - 5, 13, 3, '#5a7fc0'); rect(g, x + 1, b - 2, 1, 2, '#4a3038'); rect(g, x + 11, b - 2, 1, 2, '#4a3038'); }
+  plant(g, 24, b); plant(g, 56, b);
+});
 const vacant = (w: number, label: string) => room(w, WALL.vacant, (g, b) => {
   windowHole(g, 5, 3, 9, 6);
   windowHole(g, w - 14, 3, 9, 6);
@@ -238,8 +306,9 @@ const stairs = () => make(32, FLOOR * 2 - SLAB, (g) => {
   }
   for (let i = 0; i < 24; i++) rect(g, 4 + i, H - 8 - i, 1, 1, '#ff9a5a');
 });
-const shaft = (service = false) => make(24, FLOOR, (g) => {
-  rect(g, 0, 0, 24, FLOOR, service ? '#26303c' : '#141330');
+const shaft = (service = false, express = false) => make(24, FLOOR, (g) => {
+  rect(g, 0, 0, 24, FLOOR, service ? '#26303c' : express ? '#2a1238' : '#141330');
+  if (express) { rect(g, 2, 0, 1, FLOOR, '#ff5aa8'); rect(g, 21, 0, 1, FLOOR, '#ff5aa8'); }
   rect(g, 0, 0, 24, 1, '#2d2a5e');
   rect(g, 11, 0, 1, FLOOR, '#3f3b78');
   rect(g, 0, 0, 1, FLOOR, '#2d2a5e');
@@ -250,6 +319,13 @@ const serviceCar = (open: boolean) => make(20, ROOM_H, (g) => {
   rect(g, 1, 2, 18, ROOM_H - 3, '#5a6e84');
   glow(g, 10, 3, 12, '#cfe8ff', 0.4);
   if (!open) { rect(g, 1, 2, 2, ROOM_H - 3, '#8298ae'); rect(g, 17, 2, 2, ROOM_H - 3, '#8298ae'); }
+});
+const expressCar = (open: boolean) => make(20, ROOM_H, (g) => {
+  rect(g, 0, 0, 20, ROOM_H, '#ffb0d8');
+  rect(g, 0, 0, 20, 1, '#ffffff');
+  rect(g, 1, 2, 18, ROOM_H - 3, '#7a3a78');
+  glow(g, 10, 3, 14, '#ffc0e8', 0.5);
+  if (!open) { rect(g, 1, 2, 2, ROOM_H - 3, '#e080b8'); rect(g, 17, 2, 2, ROOM_H - 3, '#e080b8'); }
 });
 const car = (open: boolean) => make(20, ROOM_H, (g) => {
   rect(g, 0, 0, 20, ROOM_H, '#ffd98a');
@@ -264,10 +340,12 @@ const HAIR = ['#3a2030', '#1c1424', '#7a4a2a', '#c99a4a'];
 const SHIRT = ['#f3ead8', '#a9d6ff', '#c3b2ff', '#a8e8c8'];
 const person = (look: number, mood: number, step: number) => make(5, 11, (g) => {
   // Aussehen 8 ist die Reinigung: türkis mit weißer Schürze
-  const shirt = look === 8 ? '#2fb8b0' : mood === 2 ? '#ff4a5a' : mood === 1 ? '#ffab5e' : SHIRT[look % 4];
+  // Aussehen 9 ist der VIP: goldener Anzug mit Hut
+  const shirt = look === 9 ? '#ffd23f' : look === 8 ? '#2fb8b0' : mood === 2 ? '#ff4a5a' : mood === 1 ? '#ffab5e' : SHIRT[look % 4];
   rect(g, 1, 0, 3, 4, SKIN[(look * 7 + 1) % 4]);
   rect(g, 1, 0, 3, 1, HAIR[(look * 3) % 4]);
   rect(g, 0, 4, 5, 4, shirt);
+  if (look === 9) { rect(g, 0, 1, 5, 1, '#17142e'); rect(g, 1, 0, 3, 1, '#17142e'); rect(g, 2, 4, 1, 3, '#ffffff'); }
   if (look === 8) rect(g, 1, 5, 3, 3, '#ffffff');
   rect(g, 1, 8, 3, 1, '#17142e');
   if (step) { rect(g, 0, 8, 1, 3, '#17142e'); rect(g, 4, 8, 1, 3, '#17142e'); } else { rect(g, 1, 8, 1, 3, '#17142e'); rect(g, 3, 8, 1, 3, '#17142e'); }
@@ -366,11 +444,12 @@ export function createArt() {
   const three = <T>(f: (i: number) => T) => [0, 1, 2].map(f);
   return {
     office: three(office), condo: three(condo), food: [food()], hotel: three((v) => hotel(v)), hotelDirty: hotel(0, true), shop: three(shop),
-    restaurant: [restaurant()], cleaning: [cleaning()], security: [security()], escalator: escalator(), sign: three(sign),
+    restaurant: [restaurant()], cleaning: [cleaning()], security: [security()], cinema: three(cinema), party: [party()], clinic: [clinic()], parking: three(parking), recycling: [recycling()], metro: [metro(false), metro(true)], skylobby: [skylobby()],
+    expressShaft: shaft(false, true), expressCar: [expressCar(false), expressCar(true)], escalator: escalator(), sign: three(sign),
     vacantOffice: vacant(48, 'FREI'), vacantCondo: vacant(64, 'FREI'),
     lobby: three(lobbyTile), empty: emptyFloor(), stairs: stairs(), shaft: shaft(), serviceShaft: shaft(true), serviceCar: [serviceCar(false), serviceCar(true)],
     car: [car(false), car(true)],
-    people: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => three((m) => [person(l, m, 0), person(l, m, 1)])),
+    people: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => three((m) => [person(l, m, 0), person(l, m, 1)])),
     bang: bang(),
     sky: {
       dawn: sky(['#2a2f6b', '#6a5aa8', '#e08a9a', '#ffc9a0', '#ffe6bd']),

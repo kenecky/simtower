@@ -29,7 +29,7 @@ export function bindInput(el: HTMLElement, view: View, ui: UI, getSim: () => Sim
     const r = view.ghostRect();
     const pad = 22;
     if (r && e.clientX > r.x - pad && e.clientX < r.x + r.w + pad && e.clientY > r.y - pad && e.clientY < r.y + r.h + pad) {
-      const oneFloor = !['stairs', 'escalator', 'elevator', 'service'].includes(view.ghost!.type);
+      const oneFloor = !['stairs', 'escalator', 'elevator', 'service', 'express', 'cinema', 'party'].includes(view.ghost!.type);
       drag = { dx: r.x + r.w / 2 - e.clientX, dy: oneFloor ? r.y + r.h / 2 - e.clientY : r.y + r.h - 12 * view.cam.z - e.clientY };
     } else drag = null;
   });

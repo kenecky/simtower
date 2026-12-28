@@ -9,12 +9,17 @@ export const maxFloorOf = (stars: number) => (stars >= 4 ? 59 : stars === 3 ? 44
 export const START_CASH = 1_000_000;
 export const FLOOR_TILE_COST = 500;
 
-export type RoomType = 'office' | 'condo' | 'food' | 'hotel' | 'shop' | 'restaurant' | 'cleaning' | 'security';
-export type BuildType = RoomType | 'stairs' | 'escalator' | 'elevator' | 'service' | 'lobby';
+export type RoomType = 'office' | 'condo' | 'food' | 'hotel' | 'shop' | 'restaurant' | 'cleaning' | 'security'
+  | 'cinema' | 'party' | 'clinic' | 'parking' | 'recycling' | 'metro' | 'skylobby';
+export type BuildType = RoomType | 'stairs' | 'escalator' | 'elevator' | 'service' | 'express' | 'lobby';
 
 export interface BuildDef {
   name: string;
   w: number;
+  /** Höhe in Etagen, sonst 1 */
+  h?: number;
+  /** gehört unter die Erde */
+  under?: boolean;
   cost: number;
   /** Miete pro Quartal (Büro) bzw. Kaufpreis (Wohnung), günstig bis teuer. */
   prices?: number[];
@@ -39,10 +44,18 @@ export const DEFS: Record<BuildType, BuildDef> = {
   restaurant: { name: 'Restaurant', w: 10, cost: 200_000, seats: 22, star: 2, noise: 30, info: 'Verdient am Abend' },
   cleaning: { name: 'Reinigung', w: 6, cost: 60_000, star: 2, upkeep: 8_000, info: 'Macht Hotelzimmer sauber' },
   security: { name: 'Sicherheit', w: 6, cost: 100_000, star: 2, upkeep: 15_000, info: 'Schützt vor Dieben' },
+  clinic: { name: 'Klinik', w: 8, cost: 150_000, seats: 12, star: 3, upkeep: 12_000, info: 'Hilft, wenn jemand krank wird' },
+  cinema: { name: 'Kino', w: 14, h: 2, cost: 400_000, seats: 40, star: 3, noise: 30, info: 'Braucht ab und zu einen neuen Film' },
+  party: { name: 'Partysaal', w: 12, h: 2, cost: 350_000, seats: 40, star: 4, noise: 40, info: 'Viele Gäste auf einmal' },
+  parking: { name: 'Parkhaus', w: 12, under: true, cost: 100_000, star: 3, upkeep: 3_000, info: 'Büros zahlen mehr Miete' },
+  recycling: { name: 'Recycling', w: 10, under: true, cost: 200_000, star: 3, upkeep: 12_000, info: 'Für je 500 Bewohner' },
+  metro: { name: 'U-Bahn', w: 16, under: true, cost: 1_000_000, star: 4, upkeep: 30_000, info: 'Bringt viele Gäste' },
+  skylobby: { name: 'Umsteige-Lobby', w: 8, cost: 100_000, star: 3, info: 'Halt für Expressaufzüge' },
   stairs: { name: 'Treppe', w: 4, cost: 5_000, info: 'Verbindet zwei Etagen' },
   escalator: { name: 'Rolltreppe', w: 4, cost: 25_000, star: 2, upkeep: 2_000, info: 'Schneller und bequemer als Treppen' },
   elevator: { name: 'Aufzug', w: 3, cost: 200_000, info: 'Verbindet viele Etagen' },
   service: { name: 'Personallift', w: 3, cost: 120_000, star: 2, info: 'Nur für die Reinigung' },
+  express: { name: 'Express', w: 3, cost: 400_000, star: 3, info: 'Hält nur in Lobbys und unten' },
   lobby: { name: 'Lobby', w: 4, cost: 20_000, info: 'Macht den Turm breiter' },
 };
 
@@ -77,13 +90,6 @@ export const DOOR_TICKS = 12;
 export const UPKEEP = { car: 10_000, serviceCar: 5_000 };
 /** Anteil des Kaufpreises, den man beim Auszug zurückzahlt. */
 export const REFUND = 0.5;
-export const FOOD_BASE = -3_000;
-export const FOOD_PER_GUEST = 220;
-export const FOOD_MAX = 6_000;
-
-export const DINER_BASE = -8_000;
-export const DINER_PER_GUEST = 450;
-export const DINER_MAX = 16_000;
 /** So viele Kunden am Tag erwartet ein Laden je Preisstufe. */
 export const SHOP_MIN = [0, 8, 14, 24];
 export const CLEANERS = 3;
@@ -94,5 +100,37 @@ export const THEFT_CHANCE = 0.3;
 /** Lärm wirkt bis zu dieser Entfernung in Kacheln auf derselben Etage. */
 export const NOISE_RANGE = 3;
 
-export const STAR2_POPULATION = 300;
-export const STAR3_POPULATION = 500;
+/** Bewohner, die man für den jeweiligen Stern braucht */
+export const STAR_POPULATION: Record<number, number> = { 2: 300, 3: 500, 4: 750, 5: 1100 };
+
+// ───────────── Ab 3 Sternen
+export const DEPTH = 3;
+/** Normale Schächte dürfen höchstens so viele Etagen überspannen, Expressschächte beliebig viele. */
+export const MAX_SPAN = 33;
+/** Ab 3 Sternen fahren normale Kabinen schneller. */
+export const FAST_CAR = 0.32;
+export const EXPRESS_SPEED = 0.6;
+export const EXPRESS_CAPACITY = 20;
+/** Unterste Etage und Mindestabstand für Umsteige-Lobbys */
+export const SKY_MIN = 10;
+/** Tageskasse: Fixkosten, Einnahme je Gast, Obergrenze */
+export const EARN: Partial<Record<RoomType, { base: number; per: number; max: number }>> = {
+  food: { base: -3_000, per: 220, max: 6_000 },
+  restaurant: { base: -8_000, per: 450, max: 16_000 },
+  cinema: { base: -7_000, per: 550, max: 30_000 },
+  party: { base: -4_000, per: 650, max: 24_000 },
+};
+export const FILM_COST = { classic: 15_000, hit: 40_000 };
+/** So viele Büros versorgt ein Parkhaus. */
+export const PARKING_OFFICES = 4;
+export const PARKING_BONUS = 0.25;
+/** So viele Leute kommen ohne Recycling aus, dazu je Anlage weitere. */
+export const TRASH_FREE = 300;
+export const TRASH_PER_PLANT = 500;
+export const SICK_CHANCE = 0.03;
+/** Ab so vielen Wartenden unten kommen Leute lieber durch die Lobby. */
+export const GATE_QUEUE = 24;
+export const METRO_BOOST = 1.6;
+/** Höchste Reisezeit eines Weges, mit der ein VIP noch zufrieden ist */
+export const VIP_LIMIT = 150;
+export const VIP_REWARD = 60_000;

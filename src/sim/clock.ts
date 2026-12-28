@@ -27,3 +27,5 @@ export function clockText(tick: number): string {
   const m = Math.floor((h % 1) * 60);
   return `${Math.floor(h)}:${String(m).padStart(2, '0')}`;
 }
+/** Name einer Etage für Texte, auch unter der Erde */
+export const floorName = (f: number) => (f === 0 ? 'Lobby' : f < 0 ? `UG ${-f}` : `Etage ${f}`);
