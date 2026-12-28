@@ -1,0 +1,393 @@
+import 'pixi.js/unsafe-eval';
+import { Application, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { hourOf } from '../sim/clock';
+import { CAR_CAPACITY, DEFS, MAX_FLOOR, PLOT, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
+import type { Placement, Sim } from '../sim/sim';
+import type { Person } from '../sim/types';
+import { createArt, FLOOR, SKY_H, SLAB, TILE, type Art } from './art';
+
+export interface Ghost { type: BuildType; f: number; x: number; check: Placement }
+export type Pick = { k: 'unit' | 'shaft' | 'stairs'; id: number } | null;
+
+const WORLD_L = -140;
+const floorY = (f: number) => -(f + 1) * FLOOR + SLAB;
+const lerpColor = (a: number, b: number, t: number) => {
+  const c = (s: number) => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * t) << s;
+  return c(16) | c(8) | c(0);
+};
+
+/** Zeichnet den Turm. Liest den Spielzustand, verändert ihn aber nie. */
+export class View {
+  app = new Application();
+  art!: Art;
+  cam = { x: (PLOT * TILE) / 2, y: -90, z: 1.6 };
+  /** Höhe der Menüs oben und unten, damit die Mitte wirklich sichtbar ist */
+  insets = { top: 150, bottom: 120 };
+  selected: Pick = null;
+  ghost: Ghost | null = null;
+
+  private world = new Container();
+  private skies: Record<'dawn' | 'day' | 'dusk' | 'night', TilingSprite> = {} as never;
+  private stars!: TilingSprite;
+  private moon!: Sprite;
+  private clouds: Sprite[] = [];
+  private back!: Sprite[];
+  private front!: Sprite[];
+  private lights!: Sprite[];
+  private earth!: TilingSprite;
+  private static = new Container();
+  private rooms = new Map<number, { s: Sprite; lit: number }>();
+  private cars = new Container();
+  private halos = new Container();
+  private folk = new Container();
+  private marks = new Container();
+  private overlay = new Graphics();
+  private ghostBox = new Container();
+  private pops: { t: Text; life: number }[] = [];
+  private popLayer = new Container();
+  private seenVersion = -1;
+  private smooth = new Map<string, number>();
+  private frame = 0;
+  private flight: { x: number; y: number; z: number } | null = null;
+
+  constructor(private sim: Sim) {}
+
+  async init(host: HTMLElement) {
+    await this.app.init({
+      resizeTo: host, background: 0x0c0b2b, antialias: false, autoDensity: true, preference: 'webgl',
+      resolution: Math.min(window.devicePixelRatio || 1, 3), powerPreference: 'low-power',
+    });
+    host.appendChild(this.app.canvas);
+    const a = (this.art = createArt());
+    const stage = this.app.stage;
+    for (const k of ['day', 'dawn', 'dusk', 'night'] as const) {
+      this.skies[k] = new TilingSprite({ texture: a.sky[k], width: 10, height: 10 });
+      stage.addChild(this.skies[k]);
+    }
+    this.stars = new TilingSprite({ texture: a.stars, width: 10, height: 10, tileScale: { x: 2, y: 2 } });
+    this.moon = new Sprite(a.moon);
+    this.moon.anchor.set(0.5);
+    this.moon.scale.set(2);
+    stage.addChild(this.stars, this.moon);
+    for (let i = 0; i < 4; i++) {
+      const c = new Sprite(a.cloud);
+      c.scale.set(2 + (i % 2));
+      this.clouds.push(c);
+      stage.addChild(c);
+    }
+    stage.addChild(this.world);
+    const row = (t: Texture) => [0, 1].map((i) => {
+      const s = new Sprite(t);
+      s.position.set(WORLD_L - 160 + i * 640, -120);
+      this.world.addChild(s);
+      return s;
+    });
+    this.back = row(a.skylineBack);
+    this.front = row(a.skylineFront);
+    this.lights = row(a.skylineLights);
+    this.earth = new TilingSprite({ texture: a.ground, width: 1600, height: 96 });
+    this.earth.position.set(WORLD_L - 500, 0);
+    const deep = new Sprite(a.pixel);
+    deep.tint = 0x2a2140;
+    deep.position.set(WORLD_L - 500, 95);
+    deep.scale.set(1600, 900);
+    this.world.addChild(deep, this.earth);
+    for (const x of [-120, -84, -40, PLOT * TILE + 30, PLOT * TILE + 66, PLOT * TILE + 120]) {
+      const t = new Sprite(a.tree);
+      t.position.set(x, -23);
+      this.world.addChild(t);
+    }
+    this.halos.blendMode = 'add';
+    this.world.addChild(this.static, this.halos, this.cars, this.folk, this.marks, this.overlay, this.ghostBox, this.popLayer);
+    this.app.ticker.add((t) => this.update(t.deltaMS));
+  }
+
+  setSim(sim: Sim) {
+    this.sim = sim;
+    this.seenVersion = -1;
+    this.smooth.clear();
+    this.selected = null;
+  }
+
+  // ───────────── Kamera
+
+  private get size() { return { w: this.app.screen.width, h: this.app.screen.height }; }
+  private centerY() { return (this.insets.top + this.size.h - this.insets.bottom) / 2; }
+  toWorld(sx: number, sy: number) {
+    return { x: (sx - this.size.w / 2) / this.cam.z + this.cam.x, y: (sy - this.centerY()) / this.cam.z + this.cam.y };
+  }
+  toScreen(x: number, y: number) {
+    return { x: (x - this.cam.x) * this.cam.z + this.size.w / 2, y: (y - this.cam.y) * this.cam.z + this.centerY() };
+  }
+  pan(dx: number, dy: number) {
+    this.flight = null;
+    this.cam.x -= dx / this.cam.z;
+    this.cam.y -= dy / this.cam.z;
+    this.clamp();
+  }
+  zoomAt(sx: number, sy: number, factor: number) {
+    this.flight = null;
+    const a = this.toWorld(sx, sy);
+    this.cam.z = Math.max(0.6, Math.min(4, this.cam.z * factor));
+    const b = this.toWorld(sx, sy);
+    this.cam.x += a.x - b.x;
+    this.cam.y += a.y - b.y;
+    this.clamp();
+  }
+  private clamp() {
+    // Unten bleibt nur ein schmaler Streifen Erde sichtbar, oben etwas Platz zum Weiterbauen.
+    const half = (this.size.h - this.insets.top - this.insets.bottom) / 2 / this.cam.z;
+    const low = 26 - half;
+    const top = -Math.min(MAX_FLOOR + 3, this.sim.state.floors.length + 4) * FLOOR + half * 0.6;
+    this.cam.x = Math.max(-40, Math.min(PLOT * TILE + 40, this.cam.x));
+    this.cam.y = Math.max(Math.min(top, low), Math.min(low, this.cam.y));
+  }
+  /** Fährt sanft zu einer Stelle im Turm. */
+  flyTo(f: number, x: number, z = Math.max(2, this.cam.z)) {
+    this.flight = { x: x * TILE, y: -(f + 0.5) * FLOOR, z };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { Object.assign(this.cam, this.flight); this.flight = null; }
+  }
+
+  pick(sx: number, sy: number): Pick {
+    const p = this.toWorld(sx, sy);
+    const f = Math.floor(-p.y / FLOOR);
+    const x = p.x / TILE;
+    const s = this.sim.state;
+    const e = s.shafts.find((e) => f >= e.lo && f <= e.hi && x >= e.x - 0.4 && x < e.x + 3.4);
+    if (e) return { k: 'shaft', id: e.id };
+    const u = s.units.find((u) => u.f === f && x >= u.x && x < u.x + u.w);
+    if (u) return { k: 'unit', id: u.id };
+    const t = s.stairs.find((t) => (f === t.f || f === t.f + 1) && x >= t.x && x < t.x + 4);
+    return t ? { k: 'stairs', id: t.id } : null;
+  }
+  tileAt(sx: number, sy: number) {
+    const p = this.toWorld(sx, sy);
+    return { f: Math.floor(-p.y / FLOOR), x: p.x / TILE };
+  }
+  ghostRect() {
+    const g = this.ghost;
+    if (!g) return null;
+    const hi = Math.max(g.check.hi, g.check.lo);
+    const a = this.toScreen(g.x * TILE, -(hi + 1) * FLOOR);
+    const b = this.toScreen((g.x + DEFS[g.type].w) * TILE, -g.check.lo * FLOOR);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+
+  pop(amount: number, f: number, x: number) {
+    if (this.pops.length > 24) return;
+    const t = new Text({
+      text: `${amount < 0 ? '−' : '+'}${Math.abs(Math.round(amount / 1000))}k`,
+      style: { fontFamily: 'Silkscreen, monospace', fontSize: 16, fill: amount < 0 ? 0xff8a90 : 0x9dffc0, stroke: { color: 0x0c0b2b, width: 4 } },
+    });
+    t.anchor.set(0.5);
+    t.scale.set(0.6);
+    t.position.set(x * TILE, floorY(f) + 6);
+    this.popLayer.addChild(t);
+    this.pops.push({ t, life: 0 });
+  }
+
+  // ───────────── Zeichnen
+
+  private rebuildStatic() {
+    const { floors, units, shafts, stairs } = this.sim.state;
+    const a = this.art;
+    this.static.removeChildren().forEach((c) => c.destroy());
+    this.rooms.clear();
+    const add = (t: Texture, x: number, y: number) => {
+      const s = new Sprite(t);
+      s.position.set(x, y);
+      this.static.addChild(s);
+      return s;
+    };
+    floors.forEach((fl, f) => {
+      const slab = add(a.pixel, fl.l * TILE - 1, floorY(f) - SLAB);
+      slab.scale.set((fl.r - fl.l) * TILE + 2, SLAB);
+      slab.tint = 0x1b1a3a;
+      if (f === 0) for (let x = fl.l, i = 0; x < fl.r; x += 4, i++) add(a.lobby[(i * 2 + 1) % 3], x * TILE, floorY(0));
+      else for (let x = fl.l; x < fl.r; x++) if (!units.some((u) => u.f === f && x >= u.x && x < u.x + u.w)) add(a.empty, x * TILE, floorY(f));
+      const up = floors[f + 1];
+      for (let x = fl.l; x < fl.r; x++) if (!up || x < up.l || x >= up.r) add(a.roof, x * TILE, floorY(f) - SLAB - 1);
+    });
+    for (const u of units) {
+      const t = u.type === 'food' ? a.food[0] : u.rented ? a[u.type][u.id % 3] : u.type === 'office' ? a.vacantOffice : a.vacantCondo;
+      this.rooms.set(u.id, { s: add(t, u.x * TILE, floorY(u.f)), lit: 1 });
+    }
+    for (const t of stairs) add(a.stairs, t.x * TILE, floorY(t.f + 1));
+    for (const e of shafts) for (let f = e.lo; f <= e.hi; f++) add(a.shaft, e.x * TILE, floorY(f) - SLAB);
+  }
+
+  private pool(c: Container, i: number): Sprite {
+    let s = c.children[i] as Sprite | undefined;
+    if (!s) { s = new Sprite(); c.addChild(s); }
+    s.visible = true;
+    return s;
+  }
+  private hideRest(c: Container, from: number) {
+    for (let i = from; i < c.children.length; i++) c.children[i].visible = false;
+  }
+
+  private update(ms: number) {
+    this.frame++;
+    const st = this.sim.state;
+    if (this.seenVersion !== this.sim.version) { this.seenVersion = this.sim.version; this.rebuildStatic(); }
+    const { w, h } = this.size;
+    if (this.flight) {
+      const k = 1 - Math.pow(0.002, ms / 1000);
+      const f = this.flight;
+      this.cam.x += (f.x - this.cam.x) * k;
+      this.cam.y += (f.y - this.cam.y) * k;
+      this.cam.z += (f.z - this.cam.z) * k;
+      const want = this.cam.y;
+      this.clamp();
+      if (want !== this.cam.y) f.y = this.cam.y;
+      if (Math.abs(f.x - this.cam.x) + Math.abs(f.y - this.cam.y) < 0.5 && Math.abs(f.z - this.cam.z) < 0.01) this.flight = null;
+    }
+    this.clamp();
+    const z = this.cam.z;
+    this.world.scale.set(z);
+    this.world.position.set(Math.round(w / 2 - this.cam.x * z), Math.round(this.centerY() - this.cam.y * z));
+
+    // Himmel
+    const hour = hourOf(st.tick);
+    const ramp = (a: number, b: number) => Math.max(0, Math.min(1, (hour - a) / (b - a)));
+    const night = hour < 12 ? 1 - ramp(4.5, 6.5) : ramp(19.5, 22);
+    const dusk = hour < 12 ? 0 : ramp(16.5, 18.5);
+    const dawn = hour < 12 ? 1 - ramp(7, 9.5) : 0;
+    this.skies.dawn.alpha = dawn;
+    this.skies.dusk.alpha = dusk;
+    this.skies.night.alpha = night;
+    for (const s of Object.values(this.skies)) { s.width = w; s.height = h; s.tileScale.set(h / SKY_H); }
+    this.stars.width = w;
+    this.stars.height = h;
+    this.stars.alpha = night;
+    this.moon.alpha = night;
+    this.moon.position.set(w * 0.78, this.insets.top + 50);
+    this.clouds.forEach((c, i) => {
+      c.alpha = 0.75 * (1 - Math.max(night, dusk * 0.7));
+      const span = w + 260;
+      c.position.set(((this.frame * (0.06 + i * 0.02) + i * 190) % span) - 170, this.insets.top + 20 + i * 62);
+    });
+    const dark = Math.max(night, dusk * 0.75);
+    for (const s of this.back) s.tint = lerpColor(lerpColor(0x9dbce0, 0xd8a0b0, dawn), 0x3a2260, dark);
+    for (const s of this.front) s.tint = lerpColor(lerpColor(0x7f9fca, 0xa87a9c, dawn), 0x1d1742, dark);
+    for (const s of this.lights) s.alpha = dark;
+    this.earth.tint = lerpColor(0xffffff, 0x8080a0, dark);
+
+    // Räume: Licht an, wenn jemand da ist
+    const busy = new Set<number>();
+    for (const p of st.people) if (p.st === 'in') busy.add(p.at);
+    for (const u of st.units) {
+      const r = this.rooms.get(u.id);
+      if (!r) continue;
+      const open = u.type === 'food' && hour >= 7 && hour < 23;
+      const want = busy.has(u.id) || open ? 1 : 0;
+      r.lit += (want - r.lit) * Math.min(1, ms / 250);
+      r.s.tint = lerpColor(lerpColor(0xc4c4d8, 0x565684, dark), 0xffffff, r.lit);
+    }
+
+    // Aufzüge
+    const smooth = (k: string, v: number, snap: number) => {
+      const o = this.smooth.get(k);
+      const n = o === undefined || Math.abs(v - o) > snap ? v : o + (v - o) * Math.min(1, ms / 45);
+      this.smooth.set(k, n);
+      return n;
+    };
+    let ci = 0;
+    let pi = 0;
+    let mi = 0;
+    const walkStep = Math.floor(this.frame / 9) % 2;
+    const drawPerson = (p: Person, x: number, y: number, moving: boolean, mark: boolean) => {
+      const v = this.sim.liveStress(p);
+      const mood = v >= STRESS_HIGH ? 2 : v >= STRESS_TENSE ? 1 : 0;
+      const s = this.pool(this.folk, pi++);
+      s.texture = this.art.people[p.id % 8][mood][moving ? (walkStep + p.id) % 2 : 0];
+      s.position.set(Math.round(x), Math.round(y) - 11);
+      if (mark && mood === 2) {
+        const b = this.pool(this.marks, mi++);
+        b.texture = this.art.bang;
+        b.position.set(Math.round(x), Math.round(y) - 21 - (Math.floor(this.frame / 20) % 2));
+      }
+    };
+    for (const e of st.shafts) {
+      e.cars.forEach((c, i) => {
+        const y = -(smooth(`c${e.id}:${i}`, c.p, 3) + 1) * FLOOR + SLAB;
+        // Mehrere Kabinen teilen sich einen Schacht und werden leicht versetzt gezeigt.
+        const off = e.cars.length > 1 ? (i % 3) - 1 : 0;
+        const s = this.pool(this.cars, ci);
+        s.texture = this.art.car[c.door > 0 ? 1 : 0];
+        s.position.set(e.x * TILE + 2 + off, y);
+        const g = this.pool(this.halos, ci++);
+        g.texture = this.art.halo;
+        g.position.set(e.x * TILE + 12 - 32, y - 22);
+        g.alpha = 0.08 + 0.3 * dark;
+        c.r.slice(0, CAR_CAPACITY).forEach((id, n) => {
+          drawPerson(this.sim.person(id), e.x * TILE + 3 + off + (n % 6) * 2.6, y + FLOOR - SLAB - (n >= 6 ? 1 : 0), false, false);
+        });
+      });
+    }
+
+    // Leute
+    const tl = this.toWorld(0, 0);
+    const br = this.toWorld(w, h);
+    for (const p of st.people) {
+      if (p.st === 'out' || p.st === 'ride') continue;
+      let y = -p.f * FLOOR;
+      let x = p.x * TILE;
+      if (p.st === 'stairs' && p.leg?.k === 'stairs') {
+        const k = 1 - p.timer / STAIR_TICKS;
+        const dir = p.leg.to > p.f ? 1 : -1;
+        y -= k * FLOOR * dir;
+        x += k * 2.5 * TILE * dir;
+      }
+      if (x < tl.x - 10 || x > br.x + 10 || y < tl.y - 10 || y > br.y + 20) { this.smooth.delete(`p${p.id}`); continue; }
+      drawPerson(p, smooth(`p${p.id}`, x, 24), y, p.st === 'walk' || p.st === 'stairs', p.st === 'wait');
+    }
+    this.hideRest(this.cars, ci);
+    this.hideRest(this.halos, ci);
+    this.hideRest(this.folk, pi);
+    this.hideRest(this.marks, mi);
+    if (this.frame % 600 === 0) this.smooth.clear();
+
+    this.drawOverlay();
+    this.pops = this.pops.filter((p) => {
+      p.life += ms;
+      p.t.y -= ms * 0.012;
+      p.t.alpha = Math.min(1, (1800 - p.life) / 500);
+      if (p.life < 1800) return true;
+      p.t.destroy();
+      return false;
+    });
+  }
+
+  private drawOverlay() {
+    const g = this.overlay.clear();
+    const s = this.sim.state;
+    const frame = (x: number, lo: number, hi: number, w: number, color: number) =>
+      g.rect(x * TILE - 1, -(hi + 1) * FLOOR + SLAB - 1, w * TILE + 2, (hi - lo + 1) * FLOOR - SLAB + 2).stroke({ width: 2, color, alignment: 0.5 });
+    if (this.selected) {
+      const { k, id } = this.selected;
+      if (k === 'unit') { const u = this.sim.unit(id); if (u) frame(u.x, u.f, u.f, u.w, 0xffffff); }
+      if (k === 'shaft') { const e = this.sim.shaft(id); if (e) frame(e.x, e.lo, e.hi, 3, 0xffffff); }
+      if (k === 'stairs') { const t = s.stairs.find((t) => t.id === id); if (t) frame(t.x, t.f, t.f + 1, 4, 0xffffff); }
+    }
+    this.ghostBox.removeChildren().forEach((c) => c.destroy());
+    const gh = this.ghost;
+    if (!gh) return;
+    const { lo, ok } = gh.check;
+    const hi = Math.max(gh.check.hi, lo);
+    const a = this.art;
+    const put = (t: Texture, f: number) => {
+      const sp = new Sprite(t);
+      sp.position.set(gh.x * TILE, floorY(f));
+      sp.alpha = 0.85;
+      sp.tint = ok ? 0xb8ffd8 : 0xff9aa0;
+      this.ghostBox.addChild(sp);
+    };
+    if (gh.type === 'elevator') for (let f = lo; f <= hi; f++) put(a.shaft, f);
+    else if (gh.type === 'stairs') put(a.stairs, gh.f + 1);
+    else if (gh.type === 'lobby') put(a.lobby[0], 0);
+    else put(a[gh.type][0], gh.f);
+    if (gh.type === 'elevator') { const c = new Sprite(a.car[0]); c.position.set(gh.x * TILE + 2, floorY(0)); this.ghostBox.addChild(c); }
+    frame(gh.x, lo, hi, DEFS[gh.type].w, ok ? 0x5dffac : 0xff4a5a);
+  }
+}

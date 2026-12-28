@@ -1,0 +1,26 @@
+import { expect, test } from 'vitest';
+import { Sim } from '../src/sim/sim';
+import { play } from './bot';
+
+const report = (name: string, r: ReturnType<typeof play>) =>
+  console.log([`${name}: 2 Sterne an Tag ${r.twoStars || '–'}`, ...r.log].join('\n'));
+
+test('wer genug Kabinen baut, erreicht 2 Sterne', () => {
+  const r = play(new Sim(), 30, { perCar: 45, elevators: true });
+  report('Gut ausgebaut', r);
+  expect(r.twoStars).toBeGreaterThan(6);
+}, 60_000);
+
+test('zu wenige Kabinen kosten Mieter', () => {
+  const good = play(new Sim(), 12, { perCar: 45, elevators: true });
+  const bad = play(new Sim(), 12, { perCar: 1000, elevators: true });
+  report('Zu wenige Kabinen', bad);
+  expect(good.population).toBeGreaterThan(bad.population * 1.2);
+}, 60_000);
+
+test('nur mit Treppen kommt niemand in den fünften Stock', () => {
+  const s = new Sim();
+  const r = play(s, 15, { perCar: 45, elevators: false });
+  report('Nur Treppe', r);
+  expect(r.twoStars).toBe(0);
+}, 60_000);

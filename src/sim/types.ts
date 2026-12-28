@@ -1,0 +1,120 @@
+import type { RoomType } from './config';
+
+export type CauseKind = 'elevator' | 'stairs' | 'noroute';
+export interface Cause { kind: CauseKind; shaft?: number }
+
+export interface Unit {
+  id: number;
+  type: RoomType;
+  f: number;
+  x: number;
+  w: number;
+  tier: number;
+  /** vermietet, verkauft bzw. geöffnet */
+  rented: boolean;
+  /** Tage in Folge mit zu viel Stress */
+  bad: number;
+  /** gab es seit der letzten Bewertung neue Wege? */
+  fresh: boolean;
+  /** frühestens ab diesem Tick wieder vermietbar */
+  coolUntil: number;
+  paid: number;
+  /** Wohnung wurde schon einmal verkauft und bringt nur noch die Hälfte */
+  used: boolean;
+  guests: number;
+  guestsYesterday: number;
+  seats: number;
+}
+
+export type Goal = number; // Einheit-ID, 0 = nach draußen, -1 = etwas essen
+
+export type Leg =
+  | { k: 'final' }
+  | { k: 'stairs'; id: number; to: number }
+  | { k: 'elevator'; id: number; to: number };
+
+export interface Person {
+  id: number;
+  kind: 'worker' | 'resident' | 'guest';
+  /** Zuhause bzw. Arbeitsplatz; 0 bei Gästen */
+  unit: number;
+  seat: number;
+  f: number;
+  x: number;
+  st: 'out' | 'in' | 'walk' | 'wait' | 'ride' | 'stairs';
+  /** Einheit, in der die Person gerade ist (0 = keine) */
+  at: number;
+  goal: Goal;
+  plan: { t: number; g: Goal }[];
+  leg: Leg | null;
+  legX: number;
+  timer: number;
+  t0: number;
+  /** Reisezeit des laufenden Weges */
+  el: number;
+  /** gleitender Durchschnitt aller Wege */
+  avg: number;
+  trips: number;
+  cause: Cause | null;
+}
+
+export interface Car {
+  p: number;
+  d: -1 | 0 | 1;
+  door: number;
+  r: number[];
+}
+
+export interface Call { f: number; d: -1 | 1; car: number }
+
+export interface Shaft {
+  id: number;
+  no: number;
+  x: number;
+  lo: number;
+  hi: number;
+  cars: Car[];
+  q: Record<string, number[]>;
+  calls: Call[];
+  wait: number;
+}
+
+export interface Stairs { id: number; x: number; f: number }
+
+export type LedgerKey = 'rent' | 'sales' | 'food' | 'rewards' | 'build' | 'upkeep';
+export type Ledger = Record<LedgerKey, number>;
+
+export interface MissionState {
+  /** Schritt der Einführung; danach laufende Nummer */
+  step: number;
+  key: string;
+  goal: number;
+  base: number;
+  reward: number;
+}
+
+export interface GameState {
+  v: 1;
+  seed: number;
+  tick: number;
+  cash: number;
+  stars: number;
+  nextId: number;
+  nextShaft: number;
+  floors: { l: number; r: number }[];
+  units: Unit[];
+  shafts: Shaft[];
+  stairs: Stairs[];
+  people: Person[];
+  ledger: Ledger;
+  lastLedger: Ledger | null;
+  totals: { sold: number; guests: number; best: number };
+  mission: MissionState;
+}
+
+export type SimEvent =
+  | { k: 'money'; amount: number; f: number; x: number }
+  | { k: 'alert'; text: string; f?: number; x?: number; shaft?: number; unit?: number; tone: 'bad' | 'good' | 'info' }
+  | { k: 'quarter'; ledger: Ledger }
+  | { k: 'mission'; text: string; reward: number }
+  | { k: 'star'; stars: number };

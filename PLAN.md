@@ -1,6 +1,6 @@
 # Plan: Turm-Aufbauspiel fürs Handy
 
-Arbeitstitel: „Mein Turm“. Stand: 28.12.2026, Entwurf zur Freigabe.
+Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappe 1 ist gebaut und wartet auf den Test am echten Handy.
 
 ## Entscheidungen
 
@@ -10,9 +10,9 @@ Arbeitstitel: „Mein Turm“. Stand: 28.12.2026, Entwurf zur Freigabe.
 | Ziel | Aufbauspiel mit langem Spielspaß |
 | Plattform | Browser, zuerst fürs Handy; Desktop später |
 | Look | C „Pixel mit Licht“ für die Spielwelt, B „Modern Flat“ für die Menüs |
+| Format | Hochformat |
+| Erste eigene Idee | Aufträge |
 | Rechte | Eigener Name, eigene Grafik, eigene Sounds |
-
-**Vorschlag, noch offen:** Hochformat als Standard, denn ein Turm wächst nach oben.
 
 ## Bedienung auf dem Handy
 
@@ -31,14 +31,14 @@ Arbeitstitel: „Mein Turm“. Stand: 28.12.2026, Entwurf zur Freigabe.
 - **PixiJS** (WebGL) für die Spielwelt: viele Figuren und Lichteffekte
 - **HTML/CSS** für die Menüs: scharfe Schrift, barrierearm, später leicht an Desktop anpassbar
 - **PWA:** lässt sich auf den Startbildschirm legen und offline spielen
-- **Spielstand** lokal in IndexedDB, dazu Export als Datei, weil Browser lokale Daten löschen können
+- **Spielstand** lokal im Browser (localStorage, rund 100 KB), dazu Kopieren und Einfügen als Text, weil Browser lokale Daten löschen können
 - **Simulation getrennt von der Darstellung:** fester Takt, gleicher Startwert ergibt gleiches Ergebnis. Dadurch automatisch testbar, und die Desktop-Version nutzt denselben Kern.
 
 Leistungsziel: flüssig (60 Bilder/s, mindestens 30) bei 3.000 Bewohnern auf einem Mittelklasse-Handy. Das messen wir ab Etappe 1.
 
 ## Etappen
 
-### 1. Erste spielbare Version
+### 1. Erste spielbare Version (gebaut)
 Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
 - Lobby, Etagen, Büro, Wohnung, Imbiss
 - Treppe und normaler Aufzug (Schacht verlängern, Kabinen ergänzen)
@@ -64,7 +64,7 @@ Balance, Barrierefreiheit, Desktop-Layout mit Maus und Tastatur.
 
 ## Eigene Ideen (zur Auswahl)
 
-- **Aufträge:** kleine Ziele wie „20 Hotelgäste an einem Abend“, passend für kurze Runden am Handy
+- **Aufträge (in Etappe 1 gebaut):** kleine Ziele wie „20 Hotelgäste an einem Abend“, passend für kurze Runden am Handy
 - **Stammbewohner:** einzelne Leute mit Namen, denen man folgen kann
 - **Verschiedene Bauplätze:** Innenstadt, Strand oder Berg mit eigenen Regeln
 - **Forschung:** schnellere Aufzüge oder besserer Schallschutz
@@ -73,6 +73,12 @@ Balance, Barrierefreiheit, Desktop-Layout mit Maus und Tastatur.
 ## Startwerte
 
 Kosten, Mieten und Stressregeln beginnen mit den Werten des Originals und werden danach fürs Handy angepasst. Quelle ist die Dokumentation von [tower-together](https://github.com/phulin/tower-together) (MIT-Lizenz). Wir schreiben eigenen Code. Falls wir doch Code übernehmen, legen wir den Lizenzhinweis bei.
+
+Angepasst in Etappe 1 (alle Werte in `src/sim/config.ts`):
+- Aufzüge sind schneller und fassen 12 Leute.
+- Zieht ein Wohnungsbesitzer aus, zahlt man die Hälfte zurück. Gebrauchte Wohnungen bringen nur den halben Preis.
+- An einem Tag ziehen höchstens 15 % der Mieter aus, damit ein Problem den Turm nicht sofort leert.
+- Neu: Der **Ruf** des Turms. Gestresste Mieter schrecken neue ab.
 
 ## Größte Risiken
 

@@ -1,0 +1,296 @@
+import { Texture } from 'pixi.js';
+
+/** Alle Grafiken entstehen beim Start aus Code. 1 Kachel = 8 Pixel, 1 Etage = 24 Pixel. */
+export const TILE = 8;
+export const FLOOR = 24;
+export const SLAB = 3;
+const ROOM_H = FLOOR - SLAB;
+
+type Ctx = CanvasRenderingContext2D;
+const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a: string, b: string, t: number) => {
+  const p = rgb(a);
+  const q = rgb(b);
+  return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join('');
+};
+const lighter = (c: string, t = 0.4) => mix(c, '#ffffff', t);
+const darker = (c: string, t = 0.4) => mix(c, '#0b0a24', t);
+
+function make(w: number, h: number, paint: (g: Ctx) => void): Texture {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  paint(cv.getContext('2d')!);
+  const t = Texture.from(cv);
+  t.source.scaleMode = 'nearest';
+  return t;
+}
+
+function rect(g: Ctx, x: number, y: number, w: number, h: number, c: string) {
+  g.fillStyle = c;
+  g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+function disc(g: Ctx, x: number, y: number, r: number, c: string) {
+  for (let j = -r; j <= r; j++) {
+    const k = Math.floor(Math.sqrt(r * r - j * j));
+    rect(g, x - k, y + j, 2 * k + 1, 1, c);
+  }
+}
+function box(g: Ctx, x: number, y: number, w: number, h: number, base: string) {
+  const c = mix(base, '#ff9d5c', 0.12);
+  rect(g, x, y, w, h, c);
+  if (h > 2) rect(g, x, y, w, 1, lighter(c));
+  if (h > 3) rect(g, x, y + h - 1, w, 1, darker(c));
+  if (w > 4) rect(g, x + w - 1, y + 1, 1, h - 1, darker(c, 0.3));
+}
+function glow(g: Ctx, x: number, y: number, r: number, c: string, a: number) {
+  const G = g.createRadialGradient(x, y, 0, x, y, r);
+  G.addColorStop(0, c);
+  G.addColorStop(1, c + '00');
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha = a;
+  g.fillStyle = G;
+  g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  g.restore();
+}
+const lamp = (g: Ctx, x: number, y: number, r = 18) => glow(g, x, y, r, '#ffc870', 0.5);
+function plant(g: Ctx, x: number, yb: number) {
+  box(g, x, yb - 3, 3, 3, '#b8623e');
+  disc(g, x + 1, yb - 5, 2, '#3f9a68');
+}
+/** Fenster sind Löcher: dahinter ist der echte Himmel zu sehen. */
+function windowHole(g: Ctx, x: number, y: number, w: number, h: number) {
+  rect(g, x, y, w, h, '#15143a');
+  g.clearRect(x + 1, y + 1, w - 2, h - 2);
+  rect(g, x + Math.floor(w / 2), y + 1, 1, h - 2, '#15143a');
+}
+/** Kleine Pixelschrift ohne Kantenglättung. */
+function pixelText(g: Ctx, s: string, cx: number, base: number, color: string) {
+  const cv = document.createElement('canvas');
+  cv.width = 80;
+  cv.height = 14;
+  const t = cv.getContext('2d', { willReadFrequently: true })!;
+  t.font = '8px Silkscreen, monospace';
+  t.fillStyle = color;
+  const w = Math.ceil(t.measureText(s).width);
+  t.fillText(s, 1, 10);
+  const d = t.getImageData(0, 0, 80, 14);
+  for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 110 ? 255 : 0;
+  t.putImageData(d, 0, 0);
+  g.drawImage(cv, Math.round(cx - w / 2) - 1, base - 10);
+}
+
+const WALL = { office: '#6b6a8f', condo: '#a8653f', food: '#c98a35', vacant: '#2b2b56', lobby: '#c69a5a' };
+const WOOD = '#6e3f36';
+
+function room(w: number, wall: string, paint: (g: Ctx, b: number) => void): Texture {
+  return make(w, ROOM_H, (g) => {
+    rect(g, 0, 0, w, ROOM_H, wall);
+    for (let i = 0; i < ROOM_H; i++) {
+      g.globalAlpha = (0.4 * i) / ROOM_H;
+      rect(g, 0, i, w, 1, '#1a1038');
+    }
+    g.globalAlpha = 1;
+    paint(g, ROOM_H);
+    rect(g, 0, 0, 1, ROOM_H, '#1b1a3a');
+  });
+}
+
+const office = (v: number) => room(48, WALL.office, (g, b) => {
+  lamp(g, 24, 2, 26);
+  for (const x of [5, 20, 35]) windowHole(g, x, 3, 9, 6);
+  for (let i = 0; i < 3; i++) {
+    const x = 4 + i * 15;
+    box(g, x, b - 6, 8, 6, WOOD);
+    box(g, x + 2, b - 10, 5, 4, ['#8fe0ff', '#a8ffd8', '#8fe0ff'][(i + v) % 3]);
+    glow(g, x + 4, b - 8, 8, '#6fd0ff', 0.35);
+  }
+  if (v === 1) plant(g, 44, b);
+  if (v === 2) box(g, 30, 4, 3, 5, '#ffd166');
+});
+const condo = (v: number) => room(64, WALL.condo, (g, b) => {
+  const c = ['#4a78a8', '#a84a4a', '#5a8a5a'][v];
+  lamp(g, 41, b - 12, 24);
+  windowHole(g, 6, 3, 11, 8);
+  plant(g, 3, b);
+  box(g, 20, b - 7, 15, 4, c);
+  box(g, 19, b - 4, 17, 4, darker(c, 0.12));
+  rect(g, 41, b - 12, 1, 12, '#5a4a40');
+  box(g, 39, b - 14, 5, 3, '#f4d27a');
+  box(g, 49, b - 4, 11, 4, WOOD);
+  box(g, 50, b - 11, 9, 6, '#2c3040');
+  rect(g, 51, b - 10, 7, 4, '#7fc8e8');
+  glow(g, 54, b - 8, 9, '#7fd8ff', 0.3);
+  if (v === 1) box(g, 23, 4, 8, 5, '#e8c890');
+  if (v === 2) { box(g, 24, 4, 4, 5, '#8fd0ff'); box(g, 30, 5, 4, 4, '#ffb0a0'); }
+});
+const food = () => room(64, WALL.food, (g, b) => {
+  lamp(g, 18, 5, 26);
+  lamp(g, 48, 3, 20);
+  box(g, 4, 2, 28, 5, '#c83028');
+  for (let i = 0; i < 3; i++) rect(g, 7 + i * 8, 4, 6, 1, '#ffe27a');
+  box(g, 4, b - 7, 24, 7, '#d8483a');
+  rect(g, 8, b - 10, 1, 3, '#ffffff');
+  for (const x of [36, 47, 57]) {
+    rect(g, x + 2, b - 4, 1, 4, '#4a3038');
+    box(g, x, b - 5, 5, 2, '#fff8ee');
+  }
+});
+const vacant = (w: number, label: string) => room(w, WALL.vacant, (g, b) => {
+  windowHole(g, 5, 3, 9, 6);
+  windowHole(g, w - 14, 3, 9, 6);
+  box(g, w / 2 - 17, b - 11, 34, 9, '#e8b04a');
+  pixelText(g, label, w / 2, b - 4, '#7a1f2a');
+});
+const lobbyTile = (v: number) => room(32, WALL.lobby, (g, b) => {
+  lamp(g, 16, 2, 30);
+  box(g, 2, 0, 4, ROOM_H, '#8a5f44');
+  if (v === 0) plant(g, 22, b);
+  if (v === 1) { box(g, 13, b - 6, 15, 6, WOOD); pixelText(g, 'INFO', 20, 9, '#ffe9b0'); }
+  if (v === 2) { box(g, 11, 4, 6, 7, '#8fd0ff'); box(g, 21, 4, 6, 7, '#ff9d5c'); }
+});
+const emptyFloor = () => make(8, ROOM_H, (g) => {
+  rect(g, 0, 0, 8, ROOM_H, '#2a2850');
+  rect(g, 0, 0, 1, ROOM_H, '#232145');
+  rect(g, 0, ROOM_H - 4, 8, 1, '#35325f');
+});
+const stairs = () => make(32, FLOOR * 2 - SLAB, (g) => {
+  const H = FLOOR * 2 - SLAB;
+  rect(g, 0, 0, 32, ROOM_H, '#34325f');
+  rect(g, 0, FLOOR, 32, ROOM_H, '#3d3a6b');
+  rect(g, 6, ROOM_H, 24, SLAB, '#2d2a5e');
+  glow(g, 16, FLOOR + 6, 20, '#ffc870', 0.25);
+  for (let i = 0; i < 12; i++) {
+    const x = 4 + i * 2;
+    const y = H - 2 - i * 2;
+    rect(g, x, y, 4, 2, '#c9c0ff');
+    rect(g, x, y + 1, 4, 1, '#6d66ad');
+    if (i % 3 === 0) rect(g, x, y - 6, 1, 6, '#ff9a5a');
+  }
+  for (let i = 0; i < 24; i++) rect(g, 4 + i, H - 8 - i, 1, 1, '#ff9a5a');
+});
+const shaft = () => make(24, FLOOR, (g) => {
+  rect(g, 0, 0, 24, FLOOR, '#141330');
+  rect(g, 0, 0, 24, 1, '#2d2a5e');
+  rect(g, 11, 0, 1, FLOOR, '#3f3b78');
+  rect(g, 0, 0, 1, FLOOR, '#2d2a5e');
+  rect(g, 23, 0, 1, FLOOR, '#2d2a5e');
+});
+const car = (open: boolean) => make(20, ROOM_H, (g) => {
+  rect(g, 0, 0, 20, ROOM_H, '#ffd98a');
+  rect(g, 0, 0, 20, 1, '#fff0c4');
+  rect(g, 1, 2, 18, ROOM_H - 3, '#b9763f');
+  glow(g, 10, 3, 14, '#ffd98a', 0.5);
+  if (!open) { rect(g, 1, 2, 2, ROOM_H - 3, '#e0b060'); rect(g, 17, 2, 2, ROOM_H - 3, '#e0b060'); }
+});
+
+const SKIN = ['#f2c9a0', '#d59b6d', '#8d5a3b', '#f7d9bd'];
+const HAIR = ['#3a2030', '#1c1424', '#7a4a2a', '#c99a4a'];
+const SHIRT = ['#f3ead8', '#a9d6ff', '#c3b2ff', '#a8e8c8'];
+const person = (look: number, mood: number, step: number) => make(5, 11, (g) => {
+  const shirt = mood === 2 ? '#ff4a5a' : mood === 1 ? '#ffab5e' : SHIRT[look % 4];
+  rect(g, 1, 0, 3, 4, SKIN[(look * 7 + 1) % 4]);
+  rect(g, 1, 0, 3, 1, HAIR[(look * 3) % 4]);
+  rect(g, 0, 4, 5, 4, shirt);
+  rect(g, 1, 8, 3, 1, '#17142e');
+  if (step) { rect(g, 0, 8, 1, 3, '#17142e'); rect(g, 4, 8, 1, 3, '#17142e'); } else { rect(g, 1, 8, 1, 3, '#17142e'); rect(g, 3, 8, 1, 3, '#17142e'); }
+});
+const bang = () => make(5, 8, (g) => {
+  rect(g, 0, 0, 5, 8, '#ff4a5a');
+  rect(g, 2, 1, 1, 4, '#ffffff');
+  rect(g, 2, 6, 1, 1, '#ffffff');
+});
+
+const SKY_W = 32;
+export const SKY_H = 420;
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+const sky = (cols: string[]) => make(SKY_W, SKY_H, (g) => {
+  const n = cols.length - 1;
+  for (let y = 0; y < SKY_H; y++) {
+    const t = (y / SKY_H) * n;
+    const i = Math.min(n - 1, Math.floor(t));
+    for (let x = 0; x < SKY_W; x++) rect(g, x, y, 1, 1, cols[i + (t - i > (BAYER[y & 3][x & 3] + 0.5) / 16 ? 1 : 0)]);
+  }
+});
+
+let seed = 7;
+const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+
+const skyline = (max: number, lit: boolean, s: number) => {
+  // Gleiche Zufallsfolge für Umriss und Lichter, damit beides zusammenpasst.
+  seed = s;
+  return make(640, 120, (g) => {
+    for (let x = 0; x < 640;) {
+      const w = 14 + Math.floor(rnd() * 22);
+      const h = Math.floor(max * (0.4 + rnd() * 0.6));
+      const antenna = rnd() < 0.3;
+      if (!lit) {
+        rect(g, x, 120 - h, w, h, '#ffffff');
+        if (antenna) rect(g, x + w / 2, 111 - h, 1, 9, '#ffffff');
+      }
+      for (let j = 4; j < h - 3; j += 4) for (let i = 2; i < w - 3; i += 4) {
+        const on = rnd() < 0.28;
+        const c = ['#ffcf70', '#ff9d5c', '#8fd0ff'][Math.floor(rnd() * 3)];
+        if (lit && on) rect(g, x + i, 120 - h + j, 2, 2, c);
+      }
+      x += w + 1;
+    }
+  });
+};
+const stars = () => {
+  seed = 99;
+  return make(256, 256, (g) => {
+    for (let i = 0; i < 90; i++) rect(g, rnd() * 256, rnd() * 256, 1, 1, ['#ffffff', '#b9b5ff', '#7f79c9'][Math.floor(rnd() * 3)]);
+  });
+};
+const moon = () => make(80, 80, (g) => {
+  glow(g, 40, 40, 40, '#ffc98a', 0.35);
+  disc(g, 40, 40, 13, '#ffeecb');
+  disc(g, 36, 37, 3, '#ead3ad');
+  disc(g, 44, 45, 2, '#ead3ad');
+});
+const cloud = () => make(54, 16, (g) => {
+  rect(g, 5, 9, 44, 6, '#ffffff');
+  rect(g, 0, 11, 54, 4, '#ffffff');
+  rect(g, 13, 4, 24, 5, '#ffffff');
+  rect(g, 19, 1, 10, 3, '#ffffff');
+});
+const ground = () => {
+  seed = 5;
+  return make(128, 96, (g) => {
+    rect(g, 0, 0, 128, 96, '#2a2140');
+    for (let i = 0; i < 90; i++) rect(g, rnd() * 124, 8 + rnd() * 86, 2 + rnd() * 5, 1, '#1f1833');
+    rect(g, 0, 0, 128, 4, '#35586a');
+    rect(g, 0, 0, 128, 1, '#4f7d85');
+  });
+};
+const tree = () => make(17, 24, (g) => {
+  rect(g, 7, 14, 2, 10, '#2a1c2a');
+  disc(g, 8, 8, 7, '#1f4a50');
+  disc(g, 6, 6, 5, '#2f6a62');
+});
+const halo = () => make(64, 64, (g) => glow(g, 32, 32, 32, '#ffcf80', 1));
+const roof = () => make(8, 3, (g) => { rect(g, 0, 0, 8, 3, '#1b1a3a'); rect(g, 0, 0, 8, 1, '#5a3a86'); });
+const pixel = () => make(1, 1, (g) => rect(g, 0, 0, 1, 1, '#ffffff'));
+
+export function createArt() {
+  const three = <T>(f: (i: number) => T) => [0, 1, 2].map(f);
+  return {
+    office: three(office), condo: three(condo), food: [food()],
+    vacantOffice: vacant(48, 'FREI'), vacantCondo: vacant(64, 'FREI'),
+    lobby: three(lobbyTile), empty: emptyFloor(), stairs: stairs(), shaft: shaft(),
+    car: [car(false), car(true)],
+    people: [0, 1, 2, 3, 4, 5, 6, 7].map((l) => three((m) => [person(l, m, 0), person(l, m, 1)])),
+    bang: bang(),
+    sky: {
+      dawn: sky(['#2a2f6b', '#6a5aa8', '#e08a9a', '#ffc9a0', '#ffe6bd']),
+      day: sky(['#3b78c9', '#5f9ade', '#93c3ee', '#cfe6f5']),
+      dusk: sky(['#1b1650', '#3b2170', '#7c2f7c', '#d2566c', '#ff9a5a']),
+      night: sky(['#08081f', '#0c0b2b', '#171348', '#2a1c5c']),
+    },
+    skylineBack: skyline(108, false, 21), skylineFront: skyline(62, false, 77), skylineLights: skyline(62, true, 77),
+    stars: stars(), moon: moon(), cloud: cloud(), ground: ground(), tree: tree(), halo: halo(), roof: roof(), pixel: pixel(),
+  };
+}
+export type Art = ReturnType<typeof createArt>;
