@@ -133,6 +133,14 @@ export interface GameState {
   adv: number;
   /** Tage, an denen Müll liegen blieb (0 bis 10) */
   trash: number;
+  /** Tage der nächsten Zwischenfälle */
+  danger: { fire: number; bomb: number };
+  fire: { units: { id: number; t: number }[]; help: number; lost: number } | null;
+  bomb: { unit: number; until: number; lo: number; hi: number } | null;
+  /** Nummern der gefundenen Schätze */
+  finds: number[];
+  /** Tag der gelungenen Eröffnung der Sternwarte, sonst 0 */
+  finale: number;
   vip: { day: number; ok: boolean; worst: number; last: string };
 }
 
@@ -142,4 +150,9 @@ export type SimEvent =
   | { k: 'movein' }
   | { k: 'quarter'; ledger: Ledger }
   | { k: 'mission'; text: string; reward: number }
-  | { k: 'star'; stars: number };
+  | { k: 'star'; stars: number }
+  | { k: 'fire'; unit: number; guarded: boolean }
+  | { k: 'bomb'; price: number; lo: number; hi: number }
+  | { k: 'boom'; lost: number }
+  | { k: 'find'; name: string; worth: number }
+  | { k: 'finale' };

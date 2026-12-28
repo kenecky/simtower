@@ -40,7 +40,7 @@ async function start(restored?: GameState | null) {
   bindInput(view.app.canvas, view, ui, () => sim);
   view.home();
   if (!saved) ui.welcome();
-  if (sim.state.stars > 2 ? sim.upgraded : sim.upgraded === 1 && sim.state.stars > 1) ui.news();
+  if (sim.upgraded) ui.news();
   ui.render(true);
 
   let owed = 0;
@@ -61,6 +61,13 @@ async function start(restored?: GameState | null) {
       ui.render();
       const { busy, ding } = view.listen();
       host.sound.scene(view.night, busy, !host.speed || ui.blocking);
+      const { bomb, fire } = sim.state;
+      const u = bomb && sim.unit(bomb.unit);
+      if (host.speed && !ui.blocking) {
+        if (u && view.sees(u)) host.sound.play('tick', 0.9);
+        if (fire?.units.length) host.sound.play('crackle', 0.6);
+        if (view.fireworks) host.sound.play('rocket', 1.3);
+      }
       if (ding && host.speed) host.sound.play('ding', 1.4);
     }
     if ((sinceSave += ms) > 10_000) { sinceSave = 0; save(sim); }

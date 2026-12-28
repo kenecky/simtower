@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { clockText, hourOf, isWeekend } from '../src/sim/clock';
 import { DEFS, MAX_LEAVE_SHARE, START_CASH, TICKS_PER_DAY, type BuildType } from '../src/sim/config';
 import { capacityOf } from '../src/sim/elevator';
+import { advise } from '../src/sim/advice';
 import { missionView } from '../src/sim/missions';
 import { Sim } from '../src/sim/sim';
 import { run } from './bot';
@@ -130,12 +131,12 @@ test('Aufträge laufen weiter und zahlen aus', () => {
 function chaos(s: Sim, seed: number, steps: number, check: boolean) {
   let r = seed;
   const rnd = (n: number) => (r = (r * 48271) % 2147483647) % n;
-  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo', 'hotel', 'hotel', 'shop', 'restaurant', 'cleaning', 'security', 'escalator', 'service', 'cinema', 'party', 'clinic', 'parking', 'recycling', 'metro', 'skylobby', 'express', 'elevator'];
+  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo', 'hotel', 'hotel', 'shop', 'restaurant', 'cleaning', 'security', 'escalator', 'service', 'cinema', 'party', 'clinic', 'parking', 'recycling', 'metro', 'skylobby', 'express', 'elevator', 'observatory'];
   for (let i = 0; i < steps; i++) {
     s.state.cash = Math.max(s.state.cash, 2_000_000);
     for (let k = 0; k < 4; k++) {
       const t = types[rnd(types.length)];
-      const f = t === 'metro' ? -3 : DEFS[t].under ? -1 - rnd(3) : t === 'skylobby' ? 10 + rnd(4) : rnd(s.state.stars > 2 ? 16 : 9) - (t === 'stairs' && s.state.stars > 2 ? rnd(4) : 0);
+      const f = t === 'observatory' ? 100 : t === 'metro' ? -3 : DEFS[t].under ? -1 - rnd(3) : t === 'skylobby' ? 10 + rnd(4) : rnd(s.state.stars > 2 ? 16 : 9) - (t === 'stairs' && s.state.stars > 2 ? rnd(4) : 0);
       s.build(t, f, rnd(s.plot.r - s.plot.l) + s.plot.l);
     }
     const { shafts, units, stairs } = s.state;
@@ -187,8 +188,9 @@ test.each([12, 223, 3334, 44445])('auch mit allen Räumen ab 2 Sternen (%i)', (s
 
 test.each([13, 224, 3335, 44446])('auch mit Untergeschossen und Express ab 3 Sternen (%i)', (seed) => {
   const s = new Sim(undefined, seed);
-  s.state.stars = 4;
+  s.state.stars = 5;
   s.state.vip.day = 1;
+  s.state.danger = { fire: 1, bomb: 1 };
   chaos(s, seed, 160, true);
 });
 
@@ -319,6 +321,7 @@ describe('Etappe 3', () => {
     const s = new Sim(undefined, 3);
     s.state.stars = stars;
     s.state.cash = 20_000_000;
+    s.state.danger = { fire: 999, bomb: 999 };
     return s;
   };
   /** Turm mit Aufzug und leeren Büros bis zur Etage top */
@@ -463,16 +466,149 @@ describe('Etappe 3', () => {
     s.build('office', 1, 10);
     run(s, 900);
     const old = JSON.parse(JSON.stringify(s.state));
-    for (const k of ['under', 'adv', 'trash', 'vip']) delete old[k];
+    for (const k of ['under', 'adv', 'trash', 'vip', 'danger', 'fire', 'bomb', 'finds', 'finale']) delete old[k];
     delete old.ledger.fun;
     for (const e of old.shafts) { delete e.express; delete e.plan; }
     for (const p of old.people) delete p.gate;
     old.stars = 3;
     const n = new Sim(old);
     expect(n.upgraded).toBe(2);
+    expect(n.state.danger.fire).toBeGreaterThan(2);
+    n.state.danger = { fire: 999, bomb: 999 };
     expect(missionView(n).title).toContain('Parkhaus');
     run(n, TICKS_PER_DAY * 4);
     expect(Number.isFinite(n.state.cash)).toBe(true);
     expect(n.population).toBe(6);
+  });
+});
+
+describe('Etappe 4', () => {
+  const tower = (stars = 3, seed = 3) => {
+    const s = new Sim(undefined, seed);
+    s.state.stars = stars;
+    s.state.cash = 100_000_000;
+    s.state.danger = { fire: 999, bomb: 999 };
+    s.state.vip.day = 999;
+    return s;
+  };
+  const block = (s: Sim) => { s.build('elevator', 0, 20); for (let f = 1; f < 8; f++) for (const x of [8, 14, 23, 29]) s.build('office', f, x); while (s.extend(s.state.shafts[0].id, 1) && s.state.shafts[0].hi < 7); };
+  const burn = (guard: boolean, call: boolean) => {
+    let lost = 0;
+    for (let seed = 1; seed < 7; seed++) {
+      const s = tower(3, seed);
+      block(s);
+      if (guard) s.build('security', 1, 35);
+      run(s, 700);
+      const n = s.count('office');
+      s.startFire(s.state.units.find((u) => u.f === 4)!);
+      if (call) expect(s.callBrigade()).toBe(true);
+      run(s, 4000);
+      expect(s.state.fire).toBeNull();
+      expect(n - s.count('office')).toBeLessThanOrEqual(6);
+      lost += n - s.count('office');
+    }
+    return lost;
+  };
+  test('Feuer: die Feuerwehr rettet alles, Sicherheit das meiste, ohne Hilfe brennt es aus', () => {
+    expect(burn(false, true)).toBe(0);
+    expect(burn(true, false)).toBe(0);
+    expect(burn(false, false)).toBeGreaterThan(6);
+  });
+  test('Bombe: antippen entschärft, zahlen beendet, sonst explodiert sie', () => {
+    for (const how of ['find', 'pay', 'wait']) {
+      const s = tower();
+      block(s);
+      const u = s.state.units.find((u) => u.f === 5)!;
+      s.startBomb(u);
+      const { lo, hi } = s.state.bomb!;
+      expect(u.f).toBeGreaterThanOrEqual(lo);
+      expect(u.f).toBeLessThanOrEqual(hi);
+      expect(s.searchRoom(s.state.units[0].id)).toBe(false);
+      const n = s.state.units.length;
+      const cash = s.state.cash;
+      if (how === 'find') { expect(s.searchRoom(u.id)).toBe(true); expect(s.state.cash).toBeGreaterThan(cash); }
+      if (how === 'pay') { expect(s.payRansom()).toBe(true); expect(s.state.cash).toBeLessThan(cash); }
+      run(s, 1600);
+      expect(s.state.bomb).toBeNull();
+      expect(s.state.units.length < n).toBe(how === 'wait');
+    }
+  });
+  test('Schätze gibt es nur beim Graben und jeden nur einmal', () => {
+    let found = 0;
+    for (let seed = 1; seed < 12; seed++) {
+      const s = tower(3, seed);
+      block(s);
+      expect(s.state.finds.length).toBe(0);
+      for (let f = -1; f > -4; f--) for (const x of [6, 18, 30]) s.build('parking', f, x);
+      const n = s.state.finds.length;
+      expect(new Set(s.state.finds).size).toBe(n);
+      const lot = s.state.units.find((u) => u.type === 'parking')!;
+      for (let i = 0; i < 30; i++) { s.demolish(s.state.units.find((u) => u.type === 'parking')!.id); s.build('parking', lot.f, lot.x); }
+      expect(s.state.finds.length).toBe(n);
+      found += n;
+    }
+    expect(found).toBeGreaterThan(10);
+  });
+  test('Finale: 100. Stock mit Express und Umsteigen, dann kommt die Eröffnung', () => {
+    const s = tower(5);
+    s.state.stars = 5;
+    const lift = (t: BuildType, f: number, x: number, hi: number) => {
+      const id = s.build(t, f, x)!;
+      while (s.shaft(id)!.hi < hi && s.extendMany(id, 10));
+      while (s.shaft(id)!.hi > hi && s.shrink(id, 1));
+      for (let i = 0; i < 5; i++) s.addCar(id);
+      return id;
+    };
+    const a = s.build('elevator', 0, 10)!;
+    for (let f = 1; f <= 30; f++) s.build('condo', f, 13);
+    while (s.shaft(a)!.hi < 30 && s.extendMany(a, 10));
+    // schmaler Turm: Etagen über Schächte anlegen
+    s.state.floors = Array.from({ length: 100 }, () => ({ l: 6, r: 42 }));
+    expect(s.build('skylobby', 34, 24)).not.toBeNull();
+    expect(s.build('skylobby', 70, 24)).not.toBeNull();
+    lift('express', 0, 33, 70);
+    lift('elevator', 70, 37, 100);
+    expect(s.check('observatory', 99, 24).ok).toBe(false);
+    const o = s.build('observatory', 100, 24);
+    expect(s.check('observatory', 100, 24).ok ? '' : 'gebaut').toBe('gebaut');
+    expect(o).not.toBeNull();
+    expect(s.reachable(100)).toBe(true);
+    run(s, TICKS_PER_DAY * 3 + 10);
+    expect(s.state.finale).toBe(3);
+  });
+  test('Zwischenfälle kommen ab 3 Sternen von selbst, davor nie', () => {
+    for (const stars of [1, 3]) {
+      const s = tower(stars);
+      if (stars === 3) s.state.danger = { fire: 2, bomb: 4 };
+      block(s);
+      const seen = new Set<string>();
+      for (let i = 0; i < TICKS_PER_DAY * 6; i++) { s.tick(); for (const e of s.events) seen.add(e.k); s.events = []; s.state.stars = stars; }
+      expect(seen.has('fire')).toBe(stars === 3);
+      expect(seen.has('bomb')).toBe(stars === 3);
+    }
+  });
+  test('der Ratgeber nennt das passende Problem', () => {
+    const s = tower(1);
+    expect(advise(s)[0].text).toContain('Büros');
+    const id = s.build('office', 1, 10)!;
+    expect(advise(s)[0]).toMatchObject({ unit: id });
+    s.demolish(id);
+    block(s);
+    run(s, TICKS_PER_DAY + 600);
+    expect(advise(s).some((a) => a.shaft && a.text.includes('Kabinen'))).toBe(true);
+  });
+  test('Spielstände aus Etappe 3 laufen weiter, mit den leichteren Zielen', () => {
+    const s = new Sim(undefined, 7);
+    s.build('stairs', 0, 20);
+    s.build('office', 1, 10);
+    run(s, 900);
+    const old = JSON.parse(JSON.stringify(s.state));
+    for (const k of ['danger', 'fire', 'bomb', 'finds', 'finale']) delete old[k];
+    old.mission = { step: 10, key: 'pop', goal: 300, base: 0, reward: 300_000 };
+    const n = new Sim(old);
+    expect(n.upgraded).toBe(3);
+    expect(n.state.mission.goal).toBe(200);
+    run(n, TICKS_PER_DAY * 3);
+    expect(Number.isFinite(n.state.cash)).toBe(true);
   });
 });

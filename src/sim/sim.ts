@@ -20,7 +20,7 @@ const isQuiet = (t: BuildType) => t === 'condo' || t === 'hotel';
 
 /** Ergänzt Spielstände aus älteren Etappen. Gibt die Etappe zurück, aus der sie stammen, sonst 0. */
 function upgrade(s: GameState): number {
-  const from = !s.history ? 1 : !s.under ? 2 : 0;
+  const from = !s.history ? 1 : !s.under ? 2 : !s.finds ? 3 : 0;
   if (from === 1) {
     s.history = [];
     s.totals = { ...{ nights: 0, customers: 0 }, ...s.totals };
@@ -29,6 +29,16 @@ function upgrade(s: GameState): number {
     for (const t of s.stairs) t.esc ??= false;
   }
   if (from) {
+    s.danger = { fire: dayOf(s.tick) + 3, bomb: dayOf(s.tick) + 6 };
+    s.fire = null;
+    s.bomb = null;
+    s.finds = [];
+    s.finale = 0;
+    // Die Ziele für die ersten Sterne sind leichter geworden.
+    const goals: Record<number, number> = { 300: 200, 400: 300, 500: 400, 750: 700 };
+    if (s.mission.key === 'pop' && s.mission.step < STAGE3 + 12) s.mission.goal = goals[s.mission.goal] ?? s.mission.goal;
+  }
+  if (from === 1 || from === 2) {
     s.under = [];
     s.adv = 0;
     s.trash = 0;
@@ -67,12 +77,12 @@ export class Sim {
       floors: [{ l: 6, r: 42 }], under: [], units: [], shafts: [], stairs: [], people: [],
       ledger: emptyLedger(), lastLedger: null, totals: { sold: 0, guests: 0, best: 0, nights: 0, customers: 0 }, history: [],
       mission: { step: 0, key: 'office', goal: 3, base: 0, reward: 20_000 },
-      adv: 0, trash: 0, vip: { day: 0, ok: false, worst: 0, last: '' },
+      adv: 0, trash: 0, danger: { fire: 0, bomb: 0 }, fire: null, bomb: null, finds: [], finale: 0, vip: { day: 0, ok: false, worst: 0, last: '' },
     };
     this.upgraded = upgrade(this.state);
     this.rebuild();
     if (this.upgraded === 1 && this.state.stars === 2) this.state.mission = missionFor(this, STAGE2);
-    else if (this.upgraded && this.state.stars > 2) this.state.mission = missionFor(this, Math.max(this.state.mission.step, STAGE3));
+    else if (this.upgraded && this.upgraded < 3 && this.state.stars > 2) this.state.mission = missionFor(this, Math.max(this.state.mission.step, STAGE3));
   }
 
   // ───────────── Hilfen
@@ -194,6 +204,12 @@ export class Sim {
       if (l - def.w < this.plot.l && r + def.w > this.plot.r) return fail(s.stars < 3 ? `Bauplatz voll. Mit dem ${s.stars + 1}. Stern wird er breiter` : 'Der Bauplatz ist voll ausgebaut');
       if (x !== l - def.w && x !== r) return fail('Setze sie an den Rand der Lobby');
       if (x < this.plot.l || x + def.w > this.plot.r) return fail('Hier endet das Grundstück');
+    } else if (type === 'frame') {
+      if (f < 1) return fail('Setze ihn oben auf den Turm');
+      const t0 = this.newTiles(f, x, def.w);
+      if (t0 === null) return fail(f > this.maxFloor ? 'Höher geht es nicht' : 'Darunter fehlt eine Etage');
+      if (!t0) return fail('Hier gibt es die Etage schon');
+      res.hi = Math.min(this.maxFloor, f + C.FRAME_FLOORS - 1);
     } else if (isLiftType(type)) {
       if (s.stars < 3 || f < 0) f = 0;
       res.lo = f;
@@ -221,6 +237,10 @@ export class Sim {
       if (type === 'metro') {
         if (this.count('metro')) return fail('Es gibt schon eine U-Bahn');
         if (f !== -C.DEPTH) return fail(`Die U-Bahn fährt in UG ${C.DEPTH}`);
+      }
+      if (type === 'observatory') {
+        if (this.count('observatory')) return fail('Es gibt schon eine Sternwarte');
+        if (f !== C.TOP) return fail(`Nur im ${C.TOP}. Stock`);
       }
       if (type === 'skylobby') {
         if (f < C.SKY_MIN) return fail(`Erst ab Etage ${C.SKY_MIN}`);
@@ -268,12 +288,14 @@ export class Sim {
     const def = C.DEFS[type];
     this.book('build', -p.cost);
     const id = s.nextId++;
+    const dug = this.dugTiles();
     for (let i = -1; i > p.lo; i--) this.grow(i, x, def.w);
     for (let i = p.lo; i <= p.hi; i++) this.grow(i, x, def.w);
+    this.dig(this.dugTiles() - dug);
     if (type === 'stairs' || type === 'escalator') s.stairs.push({ id, x, f, esc: type === 'escalator' });
     else if (type === 'elevator' || type === 'service' || type === 'express') {
       s.shafts.push({ id, no: s.nextShaft++, x, lo: p.lo, hi: p.hi, cars: [{ p: p.lo, d: 0, door: 0, r: [] }], q: {}, calls: [], wait: 0, service: type === 'service', express: type === 'express', plan: [1, 0, 0] });
-    } else if (type !== 'lobby') {
+    } else if (type !== 'lobby' && type !== 'frame') {
       const u: Unit = {
         id, type, f, x, w: def.w, tier: C.DEFAULT_TIER, rented: !def.prices, bad: 0, fresh: false,
         coolUntil: 0, paid: 0, used: false, guests: 0, guestsYesterday: 0, seats: 0, dirty: false, score: 0,
@@ -293,6 +315,19 @@ export class Sim {
     return id;
   }
 
+  private dugTiles = () => this.state.under.reduce((a, u) => a + u.r - u.l, 0);
+  /** Beim Graben taucht manchmal ein Schatz auf. */
+  private dig(tiles: number) {
+    if (tiles <= 0) return;
+    const left = C.FINDS.map((_, i) => i).filter((i) => !this.state.finds.includes(i));
+    if (!left.length || this.rnd() > Math.min(0.6, tiles * C.FIND_CHANCE)) return;
+    const i = left[Math.floor(this.rnd() * left.length)];
+    const [name, worth] = C.FINDS[i];
+    this.state.finds.push(i);
+    this.book('rewards', worth);
+    this.events.push({ k: 'find', name, worth });
+  }
+
   extendCost(id: number, dir: 1 | -1): { ok: boolean; cost: number; reason?: string } {
     const e = this.shaft(id);
     if (!e) return { ok: false, cost: 0 };
@@ -303,14 +338,24 @@ export class Sim {
     const cost = (this.newTiles(f, e.x, C.DEFS.elevator.w, true) ?? 0) * C.FLOOR_TILE_COST;
     return { ok: cost <= this.state.cash, cost, reason: cost <= this.state.cash ? undefined : 'Dafür fehlt Geld' };
   }
-  extend(id: number, dir: 1 | -1): boolean {
+  /** Verlängert um bis zu n Etagen nach oben, so weit Platz und Geld reichen. */
+  extendMany(id: number, n: number): number {
+    let k = 0;
+    while (k < n && this.extend(id, 1, k + 1 < n)) k++;
+    this.changed();
+    return k;
+  }
+  /** quiet: Wege noch nicht neu berechnen, weil gleich weitergebaut wird */
+  extend(id: number, dir: 1 | -1, quiet = false): boolean {
     const r = this.extendCost(id, dir);
     const e = this.shaft(id);
     if (!r.ok || !e) return false;
     this.book('build', -r.cost);
     if (dir > 0) e.hi++; else e.lo--;
+    const dug = this.dugTiles();
     this.grow(dir > 0 ? e.hi : e.lo, e.x, C.DEFS.elevator.w);
-    this.changed();
+    this.dig(this.dugTiles() - dug);
+    if (!quiet) this.changed();
     return true;
   }
   /** Kürzt den Schacht oben (1) oder unten (-1) um eine Etage. */
@@ -369,11 +414,11 @@ export class Sim {
     this.version++;
   }
 
-  demolish(id: number) {
+  demolish(id: number, burnt = false) {
     const s = this.state;
     const u = this.unit(id);
     if (u) {
-      if (u.type === 'condo' && u.rented) this.book('sales', -this.refund(u));
+      if (!burnt && u.type === 'condo' && u.rented) this.book('sales', -this.refund(u));
       this.vacate(u);
       s.units = s.units.filter((x) => x !== u);
       this.units.delete(id);
@@ -405,6 +450,129 @@ export class Sim {
   }
   private fixLegs(id: number) {
     for (const p of [...this.state.people]) if (p.leg && p.leg.k !== 'final' && p.leg.id === id) this.nextLeg(p);
+  }
+
+  // ───────────── Zwischenfälle
+
+  private canBurn = (u: Unit) => u.f > 0 && !['skylobby', 'observatory', 'security', 'clinic'].includes(u.type);
+  /** Der Raum ist zerstört. Die Versicherung zahlt den halben Neupreis. */
+  private wreck(u: Unit) {
+    this.book('loss', C.DEFS[u.type].cost / 2);
+    this.demolish(u.id, true);
+  }
+  isBurning = (id: number) => !!this.state.fire?.units.some((b) => b.id === id);
+  startFire(u: Unit) {
+    this.state.fire = { units: [{ id: u.id, t: this.state.tick }], help: 0, lost: 0 };
+    this.flee(u);
+    this.events.push({ k: 'fire', unit: u.id, guarded: this.guarded(u.f) });
+  }
+  private flee(u: Unit) {
+    for (const p of [...this.state.people]) if (p.at === u.id && p.st === 'in') {
+      p.plan = p.plan.filter((e) => e.t - this.state.tick > 400);
+      this.startTrip(p, 0);
+    }
+  }
+  callBrigade(): boolean {
+    const { fire, cash, tick } = this.state;
+    if (!fire || fire.help || cash < C.FIRE_COST) return false;
+    this.book('loss', -C.FIRE_COST);
+    fire.help = tick + C.FIRE_HELP;
+    return true;
+  }
+  private tickFire() {
+    const s = this.state;
+    const fire = s.fire!;
+    if (fire.help && s.tick >= fire.help) fire.units = [];
+    for (const b of [...fire.units]) {
+      const u = this.unit(b.id);
+      const age = s.tick - b.t;
+      if (!u || (this.guarded(u.f) && age >= C.FIRE_GUARD)) { fire.units = fire.units.filter((x) => x !== b); continue; }
+      if (age >= C.FIRE_BURN) {
+        fire.units = fire.units.filter((x) => x !== b);
+        fire.lost++;
+        this.wreck(u);
+        continue;
+      }
+      if (age % 100 === 0 && age > 0 && fire.units.length + fire.lost < C.FIRE_MAX && this.rnd() < C.FIRE_SPREAD) {
+        const near = s.units.filter((o) => o !== u && this.canBurn(o) && !this.isBurning(o.id)
+          && ((o.f === u.f && o.x < u.x + u.w + 2 && o.x + o.w > u.x - 2) || (Math.abs(o.f - u.f) === 1 && o.x < u.x + u.w && o.x + o.w > u.x)));
+        const next = near[Math.floor(this.rnd() * near.length)];
+        if (next) { fire.units.push({ id: next.id, t: s.tick }); this.flee(next); }
+      }
+    }
+    if (fire.units.length) return;
+    s.fire = null;
+    this.events.push({ k: 'alert', tone: fire.lost ? 'bad' : 'good', text: fire.lost ? `Feuer aus. ${fire.lost === 1 ? 'Ein Raum ist' : `${fire.lost} Räume sind`} abgebrannt, die Versicherung zahlt die Hälfte` : 'Feuer gelöscht, nichts ist abgebrannt' });
+  }
+
+  get ransom() { return Math.round(Math.max(100_000, Math.min(400_000, this.state.cash * 0.15)) / 10_000) * 10_000; }
+  startBomb(u: Unit) {
+    // Je mehr Sicherheitsdienste, desto kleiner das Suchgebiet
+    const span = Math.max(2, 9 - 2 * this.count('security'));
+    const lo = Math.max(1, u.f - Math.floor(this.rnd() * (span + 1)));
+    const hi = Math.min(this.state.floors.length - 1, lo + span);
+    this.state.bomb = { unit: u.id, until: this.state.tick + C.BOMB_TIME, lo, hi };
+    this.events.push({ k: 'bomb', price: this.ransom, lo, hi });
+  }
+  payRansom(): boolean {
+    if (!this.state.bomb || this.state.cash < this.ransom) return false;
+    this.book('loss', -this.ransom);
+    this.state.bomb = null;
+    return true;
+  }
+  /** Der Spieler tippt einen Raum an. true, wenn der Koffer dort stand. */
+  searchRoom(id: number): boolean {
+    if (this.state.bomb?.unit !== id) return false;
+    this.state.bomb = null;
+    this.book('rewards', C.BOMB_REWARD);
+    this.events.push({ k: 'alert', tone: 'good', text: `Koffer gefunden und entschärft! +${C.BOMB_REWARD / 1000}k` });
+    return true;
+  }
+  private tickBomb() {
+    const s = this.state;
+    const b = s.bomb!;
+    const u = this.unit(b.unit);
+    if (!u) { s.bomb = null; return; }
+    if (s.tick < b.until) return;
+    s.bomb = null;
+    if (this.guarded(u.f) && this.rnd() < 0.5) {
+      this.events.push({ k: 'alert', tone: 'good', f: u.f, x: u.x, unit: u.id, text: 'Die Sicherheit hat den Koffer in letzter Sekunde entschärft' });
+      return;
+    }
+    const hit = s.units.filter((o) => o !== u && this.canBurn(o) && Math.abs(o.f - u.f) <= 1 && o.x < u.x + u.w && o.x + o.w > u.x).slice(0, 2);
+    for (const o of [u, ...hit]) this.wreck(o);
+    this.events.push({ k: 'boom', lost: hit.length + 1 });
+  }
+  /** Feuer und Drohungen gibt es ab 3 Sternen, nie beides zugleich. */
+  private incidents(now: number) {
+    const s = this.state;
+    const day = dayOf(s.tick);
+    if (s.fire || s.bomb) return;
+    const pick = (list: Unit[]) => list[Math.floor(this.rnd() * list.length)];
+    if (now === 700 && day >= s.danger.fire) {
+      const u = pick(s.units.filter((u) => this.canBurn(u) && u.rented));
+      s.danger.fire = day + 8 + Math.floor(this.rnd() * 6);
+      if (u) this.startFire(u);
+    } else if (now === 250 && day >= s.danger.bomb) {
+      const u = pick(s.units.filter((u) => this.canBurn(u) && heightOf(u.type) === 1));
+      s.danger.bomb = day + 11 + Math.floor(this.rnd() * 7);
+      if (u) this.startBomb(u);
+    }
+  }
+
+  // ───────────── Finale
+
+  get observatory() { return this.state.units.find((u) => u.type === 'observatory'); }
+  /** Findet heute die große Eröffnung statt? */
+  get galaToday() { const o = this.observatory; return !!o && !this.state.finale && isWeekend(this.state.tick) && this.reachable(o.f); }
+  private judgeGala() {
+    const o = this.observatory;
+    if (!o || !this.galaToday) return;
+    if (o.guests >= C.GALA_NEED) {
+      this.state.finale = dayOf(this.state.tick);
+      this.book('rewards', C.GALA_REWARD);
+      this.events.push({ k: 'finale' });
+    } else if (o.guests) this.events.push({ k: 'alert', tone: 'bad', f: o.f, x: o.x, unit: o.id, text: `Eröffnung verschoben: Nur ${o.guests} von ${C.GALA_NEED} Gästen waren pünktlich oben. Nächster Versuch am Wochenende` });
   }
 
   // ───────────── Mieter
@@ -454,7 +622,7 @@ export class Sim {
   /** Bewertung wie im Original: Schnitt der Leute plus Preisaufschlag. */
   unitStress(u: Unit): number {
     if (u.tier === 0 || !this.hasStress(u)) return 0;
-    const extra = C.TIER_STRESS[u.tier] + this.unitNoise(u).v;
+    const extra = C.TIER_STRESS[u.tier] + this.unitNoise(u).v - (C.PATIENCE[this.state.stars] ?? 0);
     if (u.type === 'hotel') return Math.max(0, Math.min(C.STRESS_CAP, Math.round(u.score + extra)));
     let sum = 0;
     let n = 0;
@@ -666,10 +834,11 @@ export class Sim {
       case 'shop': [base, open, close] = [(we ? 22 : 13) * low, 300, 1700]; break;
       case 'restaurant': [base, open, close] = [(we ? 24 : 15) * Math.max(1, low), 1450, 2050]; break;
       case 'cinema': [base, open, close] = [(we ? 50 : 34) * (u.hit ? 1.4 : 1) * this.filmAppeal(u) * Math.max(0.8, Math.min(1.2, low)), 900, 1900]; break;
+      case 'observatory': [base, open, close] = this.galaToday ? [60, 300, 800] : [25, 900, 1800]; break;
       case 'party': [base, open, close] = [we || this.rnd() < 0.75 ? 40 : 0, 1130, 1260]; break;
       default: [base, open, close] = [we ? 14 : 6, 200, 2000];
     }
-    const party = u.type === 'party';
+    const party = u.type === 'party' || (u.type === 'observatory' && this.galaToday);
     if (party && !base) return;
     const n = Math.floor((base * (metro && !party ? C.METRO_BOOST : 1) + (party ? 0 : this.rnd() * 6)) * share);
     const from = Math.max(open, tod(s.tick) + 20);
@@ -818,7 +987,7 @@ export class Sim {
       if (p.kind === 'guest') {
         const now = this.state.tick;
         // Eine Feier endet für alle gleichzeitig.
-        const stay = u.type === 'party' ? Math.max(60, 1620 - tod(now)) : u.type === 'cinema' ? 300 : 110;
+        const stay = u.type === 'party' ? Math.max(60, 1620 - tod(now)) : u.type === 'observatory' && this.galaToday ? Math.max(60, 1900 - tod(now)) : u.type === 'cinema' ? 300 : 110;
         p.plan.push({ t: now + stay + Math.floor(this.rnd() * 60), g: 0 });
       }
     }
@@ -891,6 +1060,10 @@ export class Sim {
     if (s.tick % 30 === 0 && now < 1700) this.tryMoveIns();
     if (s.tick % 30 === 0 && s.stars > 1 && now > 1450 && now < 2050) this.bookRooms();
     if (now === 1400 && s.stars > 2 && s.vip.day === dayOf(s.tick)) this.inviteVip();
+    if (s.fire) this.tickFire();
+    if (s.bomb) this.tickBomb();
+    if (s.stars > 2) this.incidents(now);
+    if (now === 1700 && s.stars > 4) this.judgeGala();
     if (s.tick % 100 === 0) this.watchQueues();
     if (s.tick % 10 === 0) this.checkGoals();
   }
@@ -954,7 +1127,7 @@ export class Sim {
     }
     if (s.stars < 5 && this.starGoals().every((g) => g.ok)) {
       s.stars++;
-      if (s.stars === 3) s.vip.day = dayOf(s.tick) + 3;
+      if (s.stars === 3) { s.vip.day = dayOf(s.tick) + 3; s.danger = { fire: dayOf(s.tick) + 5, bomb: dayOf(s.tick) + 9 }; }
       this.changed();
       this.events.push({ k: 'star', stars: s.stars });
     }
@@ -979,7 +1152,7 @@ export class Sim {
     for (const u of s.units) {
       if (u.type === 'clinic') { u.guestsYesterday = u.guests; u.guests = 0; continue; }
       if (C.EARN[u.type]) {
-        const fun = u.type === 'cinema' || u.type === 'party';
+        const fun = u.type !== 'food' && u.type !== 'restaurant';
         // Ohne Feier kostet der Partysaal nichts.
         const pay = u.type === 'party' && !u.guests ? 0 : this.takings(u.type, u.guests);
         this.book(fun ? 'fun' : 'food', pay);

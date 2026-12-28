@@ -261,6 +261,27 @@ const skylobby = () => room(64, '#b98a5a', (g, b) => {
   for (const x of [9, 40]) { box(g, x, b - 5, 13, 3, '#5a7fc0'); rect(g, x + 1, b - 2, 1, 2, '#4a3038'); rect(g, x + 11, b - 2, 1, 2, '#4a3038'); }
   plant(g, 24, b); plant(g, 56, b);
 });
+const observatory = (v: number) => room(96, '#1c2252', (g, b) => {
+  for (let i = 0; i < 40; i++) rect(g, (i * 37 + v * 3) % 94 + 1, (i * 23) % 30 + 1, 1, 1, i % 4 ? '#8f9be0' : '#ffffff');
+  glow(g, 24, 12, 26, '#8f6aff', 0.5); disc(g, 24, 12, 6, '#ffb070'); rect(g, 15, 12, 19, 1, '#ffe2b0');
+  disc(g, 82, 9, 3, '#8fd0ff');
+  for (let i = 0; i < 26; i++) box(g, 44 + i, 27 - Math.round(i * 0.7), 5, 6, i > 21 ? '#ffe27a' : '#c8d0ec');
+  rect(g, 53, 27, 3, b - 27, '#7a86b0'); rect(g, 48, b - 3, 13, 3, '#7a86b0');
+  glow(g, 72, 9, 16, '#ffe2a0', 0.5);
+  for (let x = 0; x < 96; x += 4) rect(g, x, b - 6, 1, 5, '#e8b860'); rect(g, 0, b - 7, 96, 1, '#ffd98a');
+}, TALL);
+/** Flammen in drei Bildern, 8 Pixel breit */
+const fire = (v: number) => make(8, 20, (g) => {
+  for (let x = 0; x < 8; x++) {
+    const h = 7 + Math.round(5 * Math.abs(Math.sin(x * 1.3 + v * 2.1)) + 4 * Math.abs(Math.sin(x * 0.7 + v)));
+    rect(g, x, 20 - h, 1, h, '#ff4a2a'); rect(g, x, 20 - Math.round(h * 0.7), 1, h, '#ff9a2a'); rect(g, x, 20 - Math.round(h * 0.38), 1, h, '#ffe27a');
+  }
+});
+const suitcase = (on: boolean) => make(9, 9, (g) => {
+  rect(g, 3, 0, 3, 1, '#17142e'); rect(g, 2, 1, 1, 2, '#17142e'); rect(g, 6, 1, 1, 2, '#17142e');
+  box(g, 0, 2, 9, 7, '#6a4028'); rect(g, 0, 5, 9, 1, '#2a1810');
+  rect(g, 3, 4, 3, 3, on ? '#ff3a3a' : '#4a1010'); if (on) glow(g, 4, 5, 6, '#ff3a3a', 0.7);
+});
 const vacant = (w: number, label: string) => room(w, WALL.vacant, (g, b) => {
   windowHole(g, 5, 3, 9, 6);
   windowHole(g, w - 14, 3, 9, 6);
@@ -444,7 +465,7 @@ export function createArt() {
   const three = <T>(f: (i: number) => T) => [0, 1, 2].map(f);
   return {
     office: three(office), condo: three(condo), food: [food()], hotel: three((v) => hotel(v)), hotelDirty: hotel(0, true), shop: three(shop),
-    restaurant: [restaurant()], cleaning: [cleaning()], security: [security()], cinema: three(cinema), party: [party()], clinic: [clinic()], parking: three(parking), recycling: [recycling()], metro: [metro(false), metro(true)], skylobby: [skylobby()],
+    restaurant: [restaurant()], cleaning: [cleaning()], security: [security()], observatory: [observatory(0)], fire: three(fire), suitcase: [suitcase(false), suitcase(true)], cinema: three(cinema), party: [party()], clinic: [clinic()], parking: three(parking), recycling: [recycling()], metro: [metro(false), metro(true)], skylobby: [skylobby()],
     expressShaft: shaft(false, true), expressCar: [expressCar(false), expressCar(true)], escalator: escalator(), sign: three(sign),
     vacantOffice: vacant(48, 'FREI'), vacantCondo: vacant(64, 'FREI'),
     lobby: three(lobbyTile), empty: emptyFloor(), stairs: stairs(), shaft: shaft(), serviceShaft: shaft(true), serviceCar: [serviceCar(false), serviceCar(true)],

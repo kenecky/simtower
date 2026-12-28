@@ -1,6 +1,7 @@
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { hourOf } from '../sim/clock';
+import { isWeekend } from '../sim/clock';
 import { DEFS, ESC_TICKS, STAIR_TICKS, STRESS_HIGH, STRESS_TENSE, type BuildType } from '../sim/config';
 import { capacityOf } from '../sim/elevator';
 import { heightOf, isLiftType, type Placement, type Sim } from '../sim/sim';
@@ -46,6 +47,8 @@ export class View {
   private marks = new Container();
   private heatFill = new Container();
   private heatSigns = new Container();
+  private danger = new Container();
+  private sparks = new Graphics();
   private overlay = new Graphics();
   private ghostBox = new Container();
   private pops: { t: Text; life: number }[] = [];
@@ -98,7 +101,8 @@ export class View {
     deep.scale.set(2400, 900);
     this.world.addChild(deep, this.earth);
     this.halos.blendMode = 'add';
-    this.world.addChild(this.static, this.halos, this.cars, this.folk, this.marks, this.heatFill, this.heatSigns, this.overlay, this.ghostBox, this.popLayer);
+    this.world.addChild(this.static, this.halos, this.cars, this.folk, this.marks, this.danger, this.heatFill, this.heatSigns, this.overlay, this.ghostBox, this.popLayer);
+    stage.addChild(this.sparks);
     this.app.ticker.add((t) => this.update(t.deltaMS));
   }
 
@@ -352,7 +356,7 @@ export class View {
       if (!r) continue;
       const t = this.roomArt(u);
       if (r.s.texture !== t) r.s.texture = t;
-      const open = ['security', 'clinic', 'parking', 'recycling', 'metro', 'skylobby'].includes(u.type) || (u.type === 'food' && hour >= 7 && hour < 23)
+      const open = ['security', 'clinic', 'parking', 'recycling', 'metro', 'skylobby', 'observatory'].includes(u.type) || (u.type === 'food' && hour >= 7 && hour < 23)
         || (u.type === 'shop' && u.rented && hour >= 9 && hour < 20) || (u.type === 'restaurant' && hour >= 16 && hour < 24)
         || (u.type === 'cinema' && hour >= 12 && hour < 24);
       const want = busy.has(u.id) || open ? 1 : 0;
@@ -425,6 +429,8 @@ export class View {
     this.hideRest(this.marks, mi);
     if (this.frame % 600 === 0) this.smooth.clear();
 
+    this.drawDanger();
+    this.drawFireworks(hour, w, h);
     this.drawHeat();
     this.drawOverlay();
     this.pops = this.pops.filter((p) => {
@@ -435,6 +441,70 @@ export class View {
       p.t.destroy();
       return false;
     });
+  }
+
+  /** Flammen und der gesuchte Koffer */
+  private drawDanger() {
+    const { fire, bomb } = this.sim.state;
+    let i = 0;
+    const step = Math.floor(this.frame / 7);
+    for (const b of fire?.units ?? []) {
+      const u = this.sim.unit(b.id);
+      if (!u) continue;
+      const hh = heightOf(u.type);
+      const smoke = this.pool(this.danger, i++);
+      smoke.texture = this.art.pixel;
+      smoke.position.set(u.x * TILE, floorY(u.f + hh - 1));
+      smoke.scale.set(u.w * TILE, hh * FLOOR - SLAB);
+      smoke.tint = 0x1a0a14;
+      smoke.alpha = 0.45;
+      for (let x = 0; x < u.w; x++) {
+        const s = this.pool(this.danger, i++);
+        s.texture = this.art.fire[(step + x * 2) % 3];
+        s.scale.set(1);
+        s.tint = 0xffffff;
+        s.alpha = 1;
+        s.position.set((u.x + x) * TILE, -u.f * FLOOR - 20);
+      }
+    }
+    const u = bomb && this.sim.unit(bomb.unit);
+    if (u) {
+      const s = this.pool(this.danger, i++);
+      s.texture = this.art.suitcase[Math.floor(this.frame / 25) % 2];
+      s.scale.set(1);
+      s.tint = 0xffffff;
+      s.alpha = 1;
+      s.position.set((u.x + u.w) * TILE - 13, -u.f * FLOOR - 9);
+    }
+    this.hideRest(this.danger, i);
+  }
+  /** Ist dieser Raum gerade im Bild? */
+  sees(u: Unit) {
+    const p = this.toScreen((u.x + u.w / 2) * TILE, -(u.f + 0.5) * FLOOR);
+    return p.x > 0 && p.x < this.size.w && p.y > 100 && p.y < this.size.h - this.insets.bottom;
+  }
+
+  private rockets: { x: number; y: number; t: number; c: number }[] = [];
+  /** Raketen pro Sekunde; steigt kurz zur Eröffnung an */
+  party = 0;
+  get fireworks() { return this.rockets.length > 0; }
+  private drawFireworks(hour: number, w: number, h: number) {
+    const g = this.sparks.clear();
+    const { finale, tick } = this.sim.state;
+    const show = this.party > 0 || (finale > 0 && isWeekend(tick) && (hour > 21 || hour < 1));
+    if (this.party > 0) this.party--;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (show && this.frame % 15 === 0 && this.rockets.length < 8) this.rockets.push({ x: w * (0.1 + Math.random() * 0.8), y: h * (0.18 + Math.random() * 0.3), t: 0, c: [0xffd166, 0xff5a9a, 0x5fd8ff, 0xa8e87a, 0xc3b2ff][Math.floor(Math.random() * 5)] });
+    this.rockets = this.rockets.filter((r) => ++r.t < 75);
+    for (const r of this.rockets) {
+      if (r.t < 20) { g.rect(Math.round(r.x), Math.round(r.y + (20 - r.t) * 9), 3, 8).fill({ color: 0xffe9b0 }); continue; }
+      const k = (r.t - 20) / 55;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const d = (i % 2 ? 70 : 42) * (1 - Math.pow(1 - k, 3));
+        g.rect(Math.round((r.x + Math.cos(a) * d) / 3) * 3, Math.round((r.y + Math.sin(a) * d + 34 * k * k) / 3) * 3, 5, 5).fill({ color: r.c, alpha: 1 - k * k });
+      }
+    }
   }
 
   /** Färbt jeden Raum nach Stress. Zeichen und Farbe sagen dasselbe. */
@@ -488,9 +558,10 @@ export class View {
     const lift = isLiftType(gh.type);
     if (gh.type === 'elevator' || gh.type === 'service' || gh.type === 'express') for (let f = lo; f <= hi; f++) put(gh.type === 'express' ? a.expressShaft : gh.type === 'service' ? a.serviceShaft : a.shaft, f);
     else if (gh.type === 'stairs' || gh.type === 'escalator') put(a[gh.type], gh.f + 1);
+    else if (gh.type === 'frame') this.ghostBox.addChild(new Graphics().rect(gh.x * TILE, -(hi + 1) * FLOOR, DEFS.frame.w * TILE, (hi - lo + 1) * FLOOR).fill({ color: ok ? 0x5dffac : 0xff4a5a, alpha: 0.18 }));
     else if (gh.type === 'lobby') put(a.lobby[0], 0);
     else put(a[gh.type][0], gh.f + heightOf(gh.type) - 1);
     if (lift) { const c = new Sprite((gh.type === 'express' ? a.expressCar : gh.type === 'service' ? a.serviceCar : a.car)[0]); c.position.set(gh.x * TILE + 2, floorY(lo)); this.ghostBox.addChild(c); }
-    frame(gh.x, lo, Math.max(hi, isLiftType(gh.type) ? lo : lo + heightOf(gh.type) - 1), DEFS[gh.type].w, ok ? 0x5dffac : 0xff4a5a);
+    frame(gh.x, lo, Math.max(hi, isLiftType(gh.type) || gh.type === 'frame' ? lo : lo + heightOf(gh.type) - 1), DEFS[gh.type].w, ok ? 0x5dffac : 0xff4a5a);
   }
 }

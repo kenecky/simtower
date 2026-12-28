@@ -35,6 +35,9 @@ export const MISSIONS: Record<string, MissionDef> = {
   vip: { title: () => 'Stelle einen VIP zufrieden', hint: 'Er braucht ein sauberes, ruhiges Hotelzimmer und kurze Wege. Er kündigt sich morgens an.', value: (s) => (s.state.vip.ok ? 1 : 0) },
   party: { title: () => 'Eröffne einen Partysaal', hint: 'Mittags kommen 40 Gäste auf einmal. Halte genug Kabinen bereit.', value: (s) => s.count('party') },
   metro: { title: () => 'Baue eine U-Bahn-Station', hint: 'Bei „Verkehr“. Sie liegt ganz unten in UG 3 und braucht eine Verbindung nach oben.', value: (s) => s.count('metro') },
+  height: { title: (n) => `Baue bis Etage ${n}`, hint: 'Ein schmaler Turm reicht. Der Rohbau zieht 10 Etagen auf einmal hoch, zu finden unter Verkehr.', value: (s) => s.state.floors.length - 1 },
+  observatory: { title: () => 'Baue die Sternwarte', hint: 'Fahre mit dem Express bis zu einer Umsteige-Lobby um Etage 70, von dort mit einem Aufzug in den 100. Stock.', value: (s) => s.count('observatory') },
+  finale: { title: () => 'Feiere die große Eröffnung', hint: 'Am Wochenende kommen 60 Ehrengäste. 40 müssen bis zum Abend oben sein.', value: (s) => (s.state.finale ? 1 : 0) },
   calm: { title: (n) => `${n} entspannte Mieter`, hint: 'Ein Büro oder eine Wohnung mit Stress unter 80 zählt als entspannt.', value: (s) => s.calmUnits },
 };
 
@@ -49,7 +52,7 @@ const INTRO: [key: string, goal: number, reward: number][] = [
   ['cars', 3, 80_000],
   ['pop', 150, 150_000],
   ['calm', 20, 100_000],
-  ['pop', 300, 300_000],
+  ['pop', 200, 300_000],
   // Etappe 2, ab 2 Sternen
   ['hotel', 4, 60_000],
   ['cleaning', 1, 60_000],
@@ -57,10 +60,10 @@ const INTRO: [key: string, goal: number, reward: number][] = [
   ['shops', 1, 80_000],
   ['security', 1, 100_000],
   ['restaurant', 1, 100_000],
-  ['pop', 400, 200_000],
+  ['pop', 300, 200_000],
   ['customers', 80, 120_000],
   ['calm', 30, 150_000],
-  ['pop', 500, 400_000],
+  ['pop', 400, 400_000],
 ];
 /** Aufträge ab 3 Sternen: Schlüssel, Ziel, Belohnung, nötige Sterne */
 const ADVANCED: [key: string, goal: number, reward: number, stars: number][] = [
@@ -71,11 +74,14 @@ const ADVANCED: [key: string, goal: number, reward: number, stars: number][] = [
   ['express', 1, 250_000, 3],
   ['cinema', 1, 200_000, 3],
   ['vip', 1, 200_000, 3],
-  ['pop', 750, 400_000, 3],
+  ['pop', 700, 400_000, 3],
   ['party', 1, 200_000, 4],
   ['metro', 1, 500_000, 4],
-  ['calm', 80, 300_000, 4],
+  ['calm', 50, 300_000, 4],
   ['pop', 1100, 1_000_000, 4],
+  ['height', 70, 500_000, 5],
+  ['observatory', 1, 500_000, 5],
+  ['finale', 1, 500_000, 5],
 ];
 /** Erster Auftrag nach dem 2. Stern */
 export const STAGE2 = 11;

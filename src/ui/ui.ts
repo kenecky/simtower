@@ -1,5 +1,6 @@
 import { clockText, dayOf, floorName, isWeekend, quarterOf } from '../sim/clock';
-import { CAR_COST, DEFS, FILM_COST, GUARD_RANGE, MAX_CARS, PARKING_OFFICES, SHOP_MIN, STAR_POPULATION, TRASH_PER_PLANT, VIP_REWARD, STRESS_HIGH, STRESS_LEAVE, STRESS_TENSE, type BuildType } from '../sim/config';
+import { BOMB_REWARD, CAR_COST, DEFS, FINDS, FIRE_COST, GALA_NEED, GALA_REWARD, FILM_COST, GUARD_RANGE, MAX_CARS, PARKING_OFFICES, SHOP_MIN, STAR_POPULATION, TRASH_PER_PLANT, VIP_REWARD, STRESS_HIGH, STRESS_LEAVE, STRESS_TENSE, type BuildType } from '../sim/config';
+import { advise, type Advice } from '../sim/advice';
 import { missionView } from '../sim/missions';
 import type { Ledger, SimEvent, Unit } from '../sim/types';
 import { isLiftType as isLift, type Sim } from '../sim/sim';
@@ -24,9 +25,9 @@ const money = (n: number) => `${n < 0 ? '−' : ''}$\u00a0${Math.abs(Math.round(
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const SPEEDS = [0, 1, 2, 4];
 const TABS: Record<string, BuildType[]> = {
-  Räume: ['office', 'condo', 'food', 'hotel', 'shop', 'restaurant', 'cinema', 'party'],
+  Räume: ['office', 'condo', 'food', 'hotel', 'shop', 'restaurant', 'cinema', 'party', 'observatory'],
   Dienste: ['cleaning', 'security', 'clinic', 'parking', 'recycling'],
-  Verkehr: ['stairs', 'elevator', 'lobby', 'escalator', 'service', 'skylobby', 'express', 'metro'],
+  Verkehr: ['stairs', 'elevator', 'lobby', 'escalator', 'service', 'skylobby', 'express', 'metro', 'frame'],
 };
 const li = (i: keyof typeof icon, t: string) => `<li>${icon[i]}<span>${t}</span></li>`;
 /** Was mit dem jeweiligen Stern dazukommt */
@@ -40,12 +41,20 @@ const NEWS: Record<number, string> = {
   ${li('elevator', 'Aufzüge starten jetzt auch in höheren Etagen, lassen sich kürzen und haben einen <b>Zeitplan</b>.')}
   ${li('parking', 'Unter der Lobby ist Platz für <b>Parkhaus</b> und <b>Recycling</b>.')}
   ${li('cinema', 'Ins <b>Kino</b> kommen viele Gäste, solange der Film neu ist.')}
-  ${li('star', 'Ab und zu kommt ein <b>VIP</b>. Er mag ruhige Zimmer und kurze Wege.')}</ul>
+  ${li('star', 'Ab und zu kommt ein <b>VIP</b>. Er mag ruhige Zimmer und kurze Wege.')}
+  ${li('fire', '<b>Achtung:</b> Ab jetzt kann es brennen, und manchmal droht ein Erpresser. Sicherheitsdienste helfen.')}
+  ${li('find', 'Beim Graben unter der Lobby findest du mit Glück einen <b>Schatz</b>.')}</ul>
   <p>Du kannst jetzt bis Etage 44 bauen, und alle Kabinen fahren schneller.</p>`,
   4: `<ul>${li('party', 'Im <b>Partysaal</b> feiern 40 Gäste. Sie kommen und gehen alle gleichzeitig.')}
   ${li('metro', 'Die <b>U-Bahn</b> bringt viele neue Gäste direkt in den Turm.')}</ul><p>Du kannst jetzt bis Etage 59 bauen.</p>`,
-  5: '<p>Höher geht es bei den Sternen nicht. Das hier ist dein Meisterwerk!</p><p class="mute">Du kannst weiterbauen, und es warten weitere Aufträge.</p>',
+  5: `<p>Mehr Sterne gibt es nicht. Aber ein Ziel bleibt:</p><ul>${li('observatory', 'Baue bis in den <b>100. Stock</b>, setze dort die <b>Sternwarte</b> und feiere die große Eröffnung.')}${li('frame', 'Der neue <b>Rohbau</b> zieht 10 leere Etagen auf einmal hoch.')}</ul>`,
 };
+const NEWS4 = `<ul>${li('star', 'Der <b>Ratgeber</b> zeigt dir, was deinen Turm gerade bremst. Tippe dazu oben auf die Karte.')}
+  ${li('fire', '<b>Feuer</b> und <b>Bombendrohungen</b> kommen ab jetzt vor. Sicherheitsdienste helfen.')}
+  ${li('find', 'Beim Graben unter der Lobby findest du mit Glück einen <b>Schatz</b>.')}
+  ${li('observatory', 'Mit 5 Sternen geht es bis in den <b>100. Stock</b>. Dort wartet das große Finale.')}</ul>`;
+const NEWS_EASY = `<ul>${li('star', 'Für den 2. Stern brauchst du nur noch <b>200 Bewohner</b>, und Mieter sind am Anfang geduldiger.')}
+  ${li('mission', 'Der <b>Ratgeber</b> zeigt dir, was deinen Turm gerade bremst. Tippe dazu oben auf die Karte.')}</ul>`;
 const close = `<button class="x" data-a="close" aria-label="Schließen">${icon.close}</button>`;
 const head = (t: string) => `<div class="head"><h2>${t}</h2>${close}</div>`;
 
@@ -106,6 +115,21 @@ export class UI {
       case 'shrink': if (sel && sim.shrink(sel.id, v === '1' ? 1 : -1)) this.h.sound.play('extend'); break;
       case 'extend': if (sel && sim.extend(sel.id, v === '1' ? 1 : -1)) { this.h.sound.play('extend'); navigator.vibrate?.(15); } break;
       case 'goto': this.showShaft(Number(v)); break;
+      case 'gotoUnit': { const u = sim.unit(Number(v)); if (u) this.showUnit(u); break; }
+      case 'showHeat': view.heat = true; this.open('none'); break;
+      case 'extend10': if (sel && sim.extendMany(sel.id, 10)) this.h.sound.play('extend'); break;
+      case 'brigade': if (sim.callBrigade()) this.h.sound.play('brigade'); if (this.queue.length) this.queue.shift(); break;
+      case 'payoff': if (sim.payRansom()) this.queue.shift(); break;
+      case 'search': {
+        this.queue.shift();
+        const b = sim.state.bomb;
+        this.open('none');
+        this.h.setSpeed(1);
+        if (b) view.flyTo((b.lo + b.hi) / 2, view.cam.x / 8, 1.5);
+        break;
+      }
+      case 'bombZone': { const b = sim.state.bomb; if (b) view.flyTo((b.lo + b.hi) / 2, view.cam.x / 8, 1.5); break; }
+      case 'fireZone': { const u = sim.unit(sim.state.fire?.units[0]?.id ?? 0); if (u) this.showUnit(u); break; }
       case 'demolish':
         if (!sel) break;
         if (this.confirm !== 'demolish') { this.confirm = 'demolish'; break; }
@@ -161,7 +185,7 @@ export class UI {
     const { sim, view } = this.h;
     this.open('place');
     const f = Math.floor(-view.cam.y / 24);
-    this.setGhost(nearestSpot(sim, t, t === 'stairs' || t === 'escalator' || isLift(t) ? 0 : DEFS[t].under ? -1 : Math.max(1, f), view.cam.x / 8));
+    this.setGhost(nearestSpot(sim, t, t === 'stairs' || t === 'escalator' || isLift(t) ? 0 : t === 'frame' ? sim.maxFloor : DEFS[t].under ? -1 : Math.max(1, f), view.cam.x / 8));
   }
   private setGhost(g: View['ghost']) {
     const { view } = this.h;
@@ -178,6 +202,7 @@ export class UI {
     this.h.sound.play(g.type);
     navigator.vibrate?.(20);
     if (isLift(g.type)) { this.showShaft(id); return; }
+    if (g.type === 'frame') { this.setGhost(nearestSpot(sim, 'frame', g.check.hi + 1, g.x + DEFS.frame.w / 2)); return; }
     // Direkt weiterbauen: nächster freier Platz daneben
     this.setGhost(nearestSpot(sim, g.type, g.type === 'stairs' || g.type === 'escalator' ? g.f + 1 : g.f, g.x + DEFS[g.type].w * 1.5));
   }
@@ -199,13 +224,17 @@ export class UI {
     const { sim, view } = this.h;
     const p = view.pick(sx, sy);
     if (!p) { this.open('none'); return; }
+    if (p.k === 'unit' && sim.searchRoom(p.id)) { this.h.sound.play('mission'); navigator.vibrate?.(40); this.open('none'); return; }
+    const zone = sim.state.bomb;
+    const at = view.tileAt(sx, sy).f;
+    if (p.k === 'unit' && zone && at >= zone.lo && at <= zone.hi) { this.h.sound.play('tap'); return; }
     if (p.k === 'unit') this.showUnit(sim.unit(p.id)!);
     else if (p.k === 'shaft') this.showShaft(p.id, view.tileAt(sx, sy).f);
     else { this.open('info'); view.selected = p; this.render(true); }
   }
 
   welcome() {
-    this.queue.push(`<h2>Willkommen in deinem Turm</h2><p class="mute">Baue nach oben, halte die Leute bei Laune und erreiche 300 Bewohner.</p>
+    this.queue.push(`<h2>Willkommen in deinem Turm</h2><p class="mute">Baue nach oben, halte die Leute bei Laune und erreiche ${STAR_POPULATION[2]} Bewohner.</p>
       <ul><li>${icon.build}<span>Unter <b>Bauen</b> suchst du etwas aus und ziehst es an seinen Platz.</span></li>
       <li>${icon.elevator}<span>Lange Wege und volle Aufzüge machen <b>Stress</b>. Wer zu viel davon hat, zieht aus.</span></li>
       <li>${icon.mission}<span>Dein <b>Auftrag</b> steht oben und zeigt dir den nächsten Schritt.</span></li></ul>
@@ -214,6 +243,11 @@ export class UI {
 
   /** Für Spieler, deren Turm schon vor diesem Update so weit war */
   news() {
+    const { stars } = this.h.sim.state;
+    if (this.h.sim.upgraded === 3 || stars < 2) {
+      this.queue.push(`<h2>Neu in deinem Turm</h2>${stars < 3 ? NEWS_EASY : NEWS4}<div class="btns"><button class="btn p" data-a="modal">Weiterbauen</button></div>`);
+      return;
+    }
     this.queue.push(`<h2>Neu in deinem Turm</h2>${NEWS[Math.min(3, this.h.sim.state.stars)]}<div class="btns"><button class="btn p" data-a="modal">Weiterbauen</button></div>`);
   }
 
@@ -233,6 +267,31 @@ export class UI {
     if (e.k === 'quarter') {
       const sum = Object.values(e.ledger).reduce((a, b) => a + b, 0) - e.ledger.build;
       say('info', 'i', `<b>Quartal vorbei:</b> ${sum < 0 ? 'Verlust' : 'Gewinn'} ohne Bauten ${money(sum)}`, 5000);
+    }
+    if (e.k === 'fire') {
+      const u = this.h.sim.unit(e.unit);
+      sound.play('fire');
+      if (u) {
+        view.flyTo(u.f, u.x + u.w / 2);
+        this.queue.push(`<h2>${DEFS[u.type].name} auf Etage ${u.f} brennt!</h2><p>${e.guarded ? 'Dein Sicherheitsdienst ist in der Nähe und löscht selbst. Das dauert etwas, und das Feuer kann überspringen.' : 'Hier ist kein Sicherheitsdienst in der Nähe. Ohne Hilfe brennen mehrere Räume ab.'}</p><p class="mute">Für zerstörte Räume zahlt die Versicherung den halben Neupreis.</p>
+          <div class="btns"><button class="btn ${e.guarded ? '' : 'p'}" data-a="brigade" ${this.h.sim.state.cash < FIRE_COST ? 'disabled' : ''}>Feuerwehr rufen<small>${money(FIRE_COST)}</small></button></div><div class="btns"><button class="btn ${e.guarded ? 'p' : ''}" data-a="modal">${e.guarded ? 'Sicherheit löschen lassen' : 'Brennen lassen'}</button></div>`);
+      }
+    }
+    if (e.k === 'bomb') {
+      sound.play('threat');
+      this.queue.push(`<h2>Bombendrohung!</h2><p>Ein Erpresser hat einen Koffer versteckt, irgendwo zwischen <b>Etage ${e.lo} und ${e.hi}</b>.</p><p>Finde ihn rechtzeitig und tippe ihn an. Er blinkt rot und tickt, wenn er im Bild ist.</p><p class="mute">Belohnung: ${money(BOMB_REWARD)}. Findest du ihn nicht, werden bis zu drei Räume zerstört. Mehr Sicherheitsdienste machen das Suchgebiet kleiner.</p>
+        <div class="btns"><button class="btn p" data-a="search">Koffer suchen</button></div><div class="btns"><button class="btn" data-a="payoff" ${this.h.sim.state.cash < e.price ? 'disabled' : ''}>Lösegeld zahlen<small>${money(e.price)}</small></button></div>`);
+    }
+    if (e.k === 'boom') { sound.play('boom'); navigator.vibrate?.(200); say('bad', '!', `<b>Explosion!</b> ${e.lost === 1 ? 'Ein Raum ist' : `${e.lost} Räume sind`} zerstört. Die Versicherung zahlt die Hälfte.`, 8000); }
+    if (e.k === 'find') {
+      sound.play('find');
+      this.queue.push(`<h2>Schatz gefunden!</h2><p>Beim Graben kam das hier zum Vorschein: <b>${e.name}</b>.</p><p class="good" style="font-size:20px"><b>+${money(e.worth)}</b></p><p class="mute">${this.h.sim.state.finds.length} von ${FINDS.length} Schätzen entdeckt.</p><div class="btns"><button class="btn p" data-a="modal">Schön!</button></div>`);
+    }
+    if (e.k === 'finale') {
+      const s = this.h.sim.state;
+      sound.play('star');
+      view.party = 1500;
+      this.queue.push(`<div class="stars" aria-hidden="true">★★★★★</div><h2>Dein Turm ist eine Legende!</h2><p>Die Ehrengäste stehen im 100. Stock und feiern dich.</p><div class="row"><span>Gebaut in</span><b>${s.finale} Tagen</b></div><div class="row"><span>Bewohner</span><b>${this.h.sim.population}</b></div><div class="row"><span>Übernachtungen</span><b>${s.totals.nights}</b></div><div class="row"><span>Schätze</span><b>${s.finds.length} von ${FINDS.length}</b></div><div class="row"><span>Preisgeld</span><b class="good">+${money(GALA_REWARD)}</b></div><p class="mute">Ab jetzt gibt es an jedem Wochenende ein Feuerwerk. Du kannst weiterbauen, so lange du magst.</p><div class="btns"><button class="btn p" data-a="modal">Feiern</button></div>`);
     }
     if (e.k === 'star') {
 this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}</div><h2>Dein Turm hat ${e.stars} Sterne!</h2>${e.stars < 5 ? `<p>${STAR_POPULATION[e.stars]} Leute leben und arbeiten hier. Das ist jetzt neu:</p>` : ''}${NEWS[e.stars]}${this.goalsText()}<div class="btns"><button class="btn p" data-a="modal">Weiterbauen</button></div>`);
@@ -267,7 +326,9 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
     const m = missionView(sim);
     if (this.alert && performance.now() > this.alert.until) this.alert = null;
     const quiet = this.sheet === 'place' || this.sheet === 'none';
-    this.put('chips', quiet ? `<button class="chip" data-a="nav" data-v="mission">${icon.mission}<span>${m.title}</span><span class="n">${m.value} / ${m.goal}</span></button>${this.alert ? `<button class="chip" data-a="alert">${this.alert.html}</button>` : ''}${view.heat ? '<div class="chip"><span>Stress: <b class="good">✓ wenig</b> · <b class="warn">! mittel</b> · <b class="bad">!! hoch</b></span></div>' : ''}` : '');
+    const { fire, bomb } = s;
+    const urgent = `${fire?.units.length ? `<button class="chip hot" data-a="fireZone">${icon.fire}<span>${fire.units.length === 1 ? 'Ein Raum brennt' : `${fire.units.length} Räume brennen`}${fire.help ? ', Feuerwehr kommt' : ''}</span></button>` : ''}${bomb ? `<button class="chip hot" data-a="bombZone">${icon.bomb}<span>Koffer: Etage ${bomb.lo} bis ${bomb.hi}</span><span class="n">bis ${clockText(bomb.until)}</span></button>` : ''}`;
+    this.put('chips', quiet ? `${urgent}<button class="chip" data-a="nav" data-v="mission">${icon.mission}<span>${m.title}</span><span class="n">${m.value} / ${m.goal}</span></button>${this.alert ? `<button class="chip" data-a="alert">${this.alert.html}</button>` : ''}${view.heat ? '<div class="chip"><span>Stress: <b class="good">✓ wenig</b> · <b class="warn">! mittel</b> · <b class="bad">!! hoch</b></span></div>' : ''}` : '');
     this.heatBtn.hidden = this.sheet !== 'none';
     this.heatBtn.setAttribute('aria-pressed', String(view.heat));
 
@@ -314,7 +375,8 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
       case 'info': return this.infoHtml();
       case 'mission': {
         const m = missionView(sim);
-        return `${head(`Auftrag ${m.no}`)}<p style="font-size:18px"><b>${m.title}</b></p><p class="mute">${m.hint}</p><div class="bar" style="margin:14px 0 8px"><i style="width:${(m.value / m.goal) * 100}%"></i></div><div class="row"><span class="mute">${m.value} von ${m.goal}</span><b class="good">+${money(m.reward)}</b></div>`;
+        const tips = this.adviceHtml();
+        return `${head(`Auftrag ${m.no}`)}<p style="font-size:18px"><b>${m.title}</b></p><p class="mute">${m.hint}</p><div class="bar" style="margin:14px 0 8px"><i style="width:${(m.value / m.goal) * 100}%"></i></div><div class="row"><span class="mute">${m.value} von ${m.goal}</span><b class="good">+${money(m.reward)}</b></div>${tips}`;
       }
       case 'money': return this.moneyHtml();
       case 'tower': {
@@ -322,16 +384,22 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
         const rep = sim.reputation;
         const { sound } = this.h;
         const toggle = (k: 'effects' | 'ambience', n: string) => `<button class="btn" data-a="sound" data-v="${k}" aria-pressed="${sound[k]}">${n}<small>${sound[k] ? 'an' : 'aus'}</small></button>`;
-        return `${head('Dein Turm')}<div class="row"><span>Etagen</span><b>${s.floors.length}</b></div><div class="row"><span>Büros vermietet</span><b>${sim.count('office', true)} von ${sim.count('office')}</b></div><div class="row"><span>Wohnungen verkauft</span><b>${sim.count('condo', true)} von ${sim.count('condo')}</b></div>${s.stars > 1 ? `<div class="row"><span>Hotelzimmer belegt</span><b>${sim.count('hotel', true)} von ${sim.count('hotel')}</b></div><div class="row"><span>Läden vermietet</span><b>${sim.count('shop', true)} von ${sim.count('shop')}</b></div>` : ''}<div class="row"><span>Stress im Schnitt</span><b class="${mood(avg)[0]}">${avg} · ${mood(avg)[1]}</b></div>
+        return `${head('Dein Turm')}${this.adviceHtml()}<h3>Überblick</h3><div class="row"><span>Etagen</span><b>${s.floors.length}</b></div><div class="row"><span>Büros vermietet</span><b>${sim.count('office', true)} von ${sim.count('office')}</b></div><div class="row"><span>Wohnungen verkauft</span><b>${sim.count('condo', true)} von ${sim.count('condo')}</b></div>${s.stars > 1 ? `<div class="row"><span>Hotelzimmer belegt</span><b>${sim.count('hotel', true)} von ${sim.count('hotel')}</b></div><div class="row"><span>Läden vermietet</span><b>${sim.count('shop', true)} von ${sim.count('shop')}</b></div>` : ''}<div class="row"><span>Stress im Schnitt</span><b class="${mood(avg)[0]}">${avg} · ${mood(avg)[1]}</b></div>
           <div class="row"><span>Ruf</span><b class="${rep > 0.7 ? 'good' : rep > 0.3 ? 'warn' : 'bad'}">${rep > 0.7 ? 'gut' : rep > 0.3 ? 'mittel' : 'schlecht'}</b></div><p class="mute">Je entspannter deine Mieter, desto schneller kommen neue.</p>
           ${s.stars < 5 ? `<h3>Für den ${s.stars + 1}. Stern</h3>${sim.starGoals().map((g) => `<div class="row"><span>${g.name}</span><b class="${g.ok ? 'good' : ''}">${g.ok ? '✓ geschafft' : g.state}</b></div>`).join('')}` : ''}
-          ${s.stars > 2 ? `<h3>Betrieb</h3><div class="row"><span>Müll</span><b class="${s.trash ? 'bad' : 'good'}">${s.trash ? 'stapelt sich' : 'alles sauber'}</b></div><p class="mute">Reicht für ${sim.trashCapacity} von ${pop0(sim)} Leuten.${s.trash ? ' Müll schadet deinem Ruf.' : ''}</p><div class="row"><span>Nächster VIP</span><b>${s.vip.day <= dayOf(s.tick) ? 'heute' : `an Tag ${s.vip.day}`}</b></div>${s.vip.last ? `<p class="mute">Letzter Besuch: ${s.vip.last}</p>` : `<p class="mute">Ist er zufrieden, bekommst du ${money(VIP_REWARD)}.</p>`}` : ''}<h3>Ton</h3><div class="btns" style="margin-top:0">${toggle('effects', 'Geräusche')}${toggle('ambience', 'Hintergrund')}</div>
+          ${s.stars > 2 ? `<h3>Betrieb</h3><div class="row"><span>Müll</span><b class="${s.trash ? 'bad' : 'good'}">${s.trash ? 'stapelt sich' : 'alles sauber'}</b></div><p class="mute">Reicht für ${sim.trashCapacity} von ${pop0(sim)} Leuten.${s.trash ? ' Müll schadet deinem Ruf.' : ''}</p><div class="row"><span>Nächster VIP</span><b>${s.vip.day <= dayOf(s.tick) ? 'heute' : `an Tag ${s.vip.day}`}</b></div>${s.vip.last ? `<p class="mute">Letzter Besuch: ${s.vip.last}</p>` : `<p class="mute">Ist er zufrieden, bekommst du ${money(VIP_REWARD)}.</p>`}` : ''}${s.finds.length ? `<h3>Schätze: ${s.finds.length} von ${FINDS.length}</h3><p>${s.finds.map((i) => FINDS[i][0]).join(', ')}</p>` : ''}${s.finale ? `<p class="good"><b>★ Turm-Legende seit Tag ${s.finale}</b></p>` : ''}<h3>Ton</h3><div class="btns" style="margin-top:0">${toggle('effects', 'Geräusche')}${toggle('ambience', 'Hintergrund')}</div>
           <h3>Spielstand</h3><p class="mute">${this.note || 'Das Spiel speichert von selbst auf diesem Gerät.'}</p><div class="btns"><button class="btn" data-a="copy">Kopieren</button><button class="btn" data-a="import">Einfügen</button></div><div class="btns"><button class="btn d" data-a="new">${this.confirm === 'new' ? 'Wirklich alles löschen?' : 'Neues Spiel'}</button></div>`;
       }
       case 'import':
         return `${head('Spielstand einfügen')}<p class="mute" id="importNote">Dein jetziger Turm wird dabei ersetzt.</p><textarea aria-label="Spielstand"></textarea><div class="btns"><button class="btn" data-a="tower">Zurück</button><button class="btn p" data-a="doImport">Laden</button></div>`;
       default: return '';
     }
+  }
+
+  /** Ratgeber: was den Turm gerade bremst, mit Sprung zur Stelle */
+  private adviceHtml() {
+    const go = (a: Advice) => (a.shaft ? `data-a="goto" data-v="${a.shaft}"` : a.unit ? `data-a="gotoUnit" data-v="${a.unit}"` : a.heat ? 'data-a="showHeat"' : '');
+    return `<h3>Ratgeber</h3>${advise(this.h.sim).map((a) => (go(a) ? `<button class="tip" ${go(a)}><span>${a.text}</span><b>Zeigen</b></button>` : `<div class="tip"><span>${a.text}</span></div>`)).join('')}`;
   }
 
   private demolishBtn(extra = '') {
@@ -354,7 +422,7 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
       const step = (label: string, dir: 1 | -1) => {
         const up = sim.extendCost(e.id, dir);
         const more = dir > 0 ? 'höher' : 'tiefer';
-        return `<div class="row"><span>${label}<small class="mute">${up.reason ?? `1 Etage ${more}: ${up.cost ? money(up.cost) : 'gratis'}`}</small></span><span class="step"><button data-a="shrink" data-v="${dir}" ${e.hi - e.lo < 2 ? 'disabled' : ''} aria-label="${label} kürzen">−</button><b>${floorName(dir > 0 ? e.hi : e.lo)}</b><button data-a="extend" data-v="${dir}" ${up.ok ? '' : 'disabled'} aria-label="${label} verlängern">+</button></span></div>`;
+        return `<div class="row"><span>${label}<small class="mute">${up.reason ?? `1 Etage ${more}: ${up.cost ? money(up.cost) : 'gratis'}`}</small></span><span class="step"><button data-a="shrink" data-v="${dir}" ${e.hi - e.lo < 2 ? 'disabled' : ''} aria-label="${label} kürzen">−</button><b>${floorName(dir > 0 ? e.hi : e.lo)}</b><button data-a="extend" data-v="${dir}" ${up.ok ? '' : 'disabled'} aria-label="${label} verlängern">+</button>${dir > 0 ? `<button data-a="extend10" class="ten" ${up.ok ? '' : 'disabled'} aria-label="${label} um 10 Etagen verlängern">+10</button>` : ''}</span></div>`;
       };
       const modes = ['Egal', 'Unten', 'Verteilt', 'Oben'];
       const plan = ['Morgens', 'Mittags', 'Abends'].map((n, i) => `<div class="row plan"><span>${n}</span><div class="seg" role="group" aria-label="${n}">${modes.map((m, k) => `<button class="${e.plan[i] === k ? 'on' : ''}" aria-pressed="${e.plan[i] === k}" data-a="plan" data-v="${i}${k}">${m}</button>`).join('')}</div></div>`).join('');
@@ -372,6 +440,10 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
       return `${head(title)}<div class="row"><span>Schmutzige Zimmer im Turm</span><b class="${dirty.length ? 'warn' : 'good'}">${dirty.length}</b></div><div class="row"><span>Unterhalt pro Quartal</span><b>${money(d.upkeep!)}</b></div><p class="mute">Drei Leute putzen tagsüber, zusammen etwa 20 Zimmer.${far ? ` <b class="bad">${far} Zimmer erreichen sie nicht.</b>` : ''}${lost}</p><div class="btns">${this.demolishBtn()}</div>`;
     }
     if (u.type === 'security') return `${head(title)}<p class="mute">Schützt die Etagen ${Math.max(0, u.f - GUARD_RANGE)} bis ${u.f + GUARD_RANGE} vor Dieben.</p><div class="row"><span>Unterhalt pro Quartal</span><b>${money(d.upkeep!)}</b></div><div class="btns">${this.demolishBtn()}</div>`;
+    if (sim.isBurning(u.id)) {
+      const { fire } = sim.state;
+      return `${head(title)}<p class="bad"><b>Hier brennt es!</b></p><p class="mute">${fire!.help ? 'Die Feuerwehr ist unterwegs.' : sim.guarded(u.f) ? 'Der Sicherheitsdienst löscht gerade.' : 'Kein Sicherheitsdienst in der Nähe.'}</p>${fire!.help ? '' : `<div class="btns"><button class="btn p" data-a="brigade" ${sim.state.cash < FIRE_COST ? 'disabled' : ''}>Feuerwehr rufen<small>${money(FIRE_COST)}</small></button></div>`}`;
+    }
     const upkeep = `<div class="row"><span>Unterhalt pro Quartal</span><b>${money(d.upkeep ?? 0)}</b></div>`;
     const end = `<div class="btns">${this.demolishBtn()}</div>`;
     if (u.type === 'clinic') return `${head(title)}<div class="row"><span>Patienten heute</span><b>${u.guests}</b></div><div class="row"><span>Patienten gestern</span><b>${u.guestsYesterday}</b></div>${upkeep}<p class="mute">Wer im Büro krank wird, kommt hierher. Ohne Klinik gibt das viel Stress.${lost}</p>${end}`;
@@ -379,6 +451,7 @@ this.queue.push(`<div class="stars" aria-hidden="true">${'★'.repeat(e.stars)}<
     if (u.type === 'recycling') return `${head(title)}<div class="row"><span>Leute im Turm</span><b>${sim.population}</b></div><div class="row"><span>Recycling reicht für</span><b class="${sim.population > sim.trashCapacity ? 'bad' : 'good'}">${sim.trashCapacity}</b></div>${upkeep}<p class="mute">Jede Anlage schafft den Müll von ${TRASH_PER_PLANT} Leuten.${lost}</p>${end}`;
     if (u.type === 'metro') return `${head(title)}<p class="mute">Läden, Imbisse, Restaurants und Kinos bekommen 60 % mehr Gäste. Viele Leute kommen jetzt hier unten an, also brauchen sie dort mehrere Aufzüge. Ist die Schlange zu lang, nehmen sie die Lobby.${lost}</p>${upkeep}${end}`;
     if (u.type === 'skylobby') return `${head(title)}<p class="mute">Expressaufzüge halten hier. Baue von hier aus einen normalen Aufzug weiter nach oben. Das Warten stört hier nur halb so sehr.${lost}</p><div class="row"><span>Express hält hier</span><b>${sim.state.shafts.some((e) => e.express && sim.stopsOf(e).includes(u.f)) ? 'ja' : '<span class="warn">noch keiner</span>'}</b></div>${end}`;
+    if (u.type === 'observatory') return `${head(title)}${sim.state.finale ? `<p class="good"><b>Feierlich eröffnet an Tag ${sim.state.finale}.</b></p>` : `<p>${sim.galaToday ? '<b>Heute ist die große Eröffnung!</b>' : 'Am nächsten Wochenende ist die große Eröffnung.'} Von 60 Ehrengästen müssen ${GALA_NEED} bis 18 Uhr hier oben sein.${lost}</p>`}<div class="row"><span>Gäste heute</span><b>${u.guests}</b></div><div class="row"><span>Gäste gestern</span><b>${u.guestsYesterday}</b></div>${end}`;
     if (u.type === 'cinema' || u.type === 'party') {
       const pay = u.type === 'party' && !u.guests ? 0 : sim.takings(u.type, u.guests);
       const pull = Math.round(sim.filmAppeal(u) * 100);

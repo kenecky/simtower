@@ -1,6 +1,6 @@
 # Plan: Turm-Aufbauspiel fürs Handy
 
-Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappen 1 und 2 sind am Handy getestet, Etappe 3 ist gebaut und wartet auf den Test.
+Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappen 1 und 2 sind am Handy getestet, Etappe 3 zum Teil. Etappe 4 ist gebaut und wartet auf den Test.
 
 ## Entscheidungen
 
@@ -45,7 +45,7 @@ Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
 - Leute mit Tagesablauf, Warteschlangen und Stress
 - Miete, Baukosten, Unterhalt, Quartalsabrechnung
 - Tag und Nacht, Pause und drei Geschwindigkeiten
-- Aufstieg von 1 auf 2 Sterne bei 300 Bewohnern
+- Aufstieg von 1 auf 2 Sterne bei 200 Bewohnern
 - Speichern und Laden, kurze Einführung
 
 **Fertig, wenn:** Man am Handy ohne Erklärung bis 2 Sterne kommt und dabei mindestens einmal ein Aufzugproblem lösen muss.
@@ -53,14 +53,14 @@ Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
 ### 2. Bis 3 Sterne (gebaut)
 Hotel mit Reinigung, Läden, Restaurant, Rolltreppen, Personallift, Sicherheitsdienst, Lärm, Stress-Ansicht, Finanzübersicht, Sound.
 
-Für den 3. Stern braucht man 500 Bewohner und einen Sicherheitsdienst. Mit dem 2. Stern wird der Bauplatz breiter.
+Für den 3. Stern braucht man 400 Bewohner und einen Sicherheitsdienst. Mit dem 2. Stern wird der Bauplatz breiter.
 
 Nach dem Test von Etappe 1 geändert: Menüs lassen sich nach unten wischen, das Spiel läuft bei jeder Stufe um ein Drittel langsamer. Alle Klänge entstehen aus Code, es gibt keine Tondateien.
 
 ### 3. Bis 5 Sterne (gebaut)
 Express-Aufzug und Umsteige-Lobbys, Aufzug-Zeitpläne, Kino, Partysaal, Parkhaus, Klinik, Recycling, U-Bahn, VIP-Besuch.
 
-- **4. Stern:** 750 Bewohner, Klinik, Recycling und ein zufriedener VIP
+- **4. Stern:** 700 Bewohner, Klinik, Recycling und ein zufriedener VIP
 - **5. Stern:** 1.100 Bewohner, Kino und U-Bahn
 - Drei Untergeschosse ab 3 Sternen. Bauhöhe: 29 Etagen, ab 3 Sternen 44, ab 4 Sternen 59.
 - Normale Schächte überspannen höchstens 33 Etagen. Höher geht es nur mit Umsteigen.
@@ -69,8 +69,15 @@ Express-Aufzug und Umsteige-Lobbys, Aufzug-Zeitpläne, Kino, Partysaal, Parkhaus
 
 Nach dem Test von Etappe 2 geändert: Der Turm bleibt stehen, wenn ein Menü schließt. Für die Lobby wählt man die Seite per Knopf, und Pfosten zeigen das Ende des Bauplatzes.
 
-### 4. Langzeitspaß
+### 4. Langzeitspaß (gebaut)
 Feuer, Bombendrohung, Schatzfunde, großes Finale im 100. Stock, dazu eigene Ideen (siehe unten).
+
+- **Feuer** (ab 3 Sternen): Feuerwehr rufen oder die Sicherheit löschen lassen. Es erwischt nie mehr als 6 Räume, die Versicherung zahlt die Hälfte.
+- **Bombendrohung** (ab 3 Sternen): Koffer im Turm suchen und antippen, oder Lösegeld zahlen. Mehr Sicherheitsdienste verkleinern das Suchgebiet.
+- **Schätze:** 10 Fundstücke, die beim Graben unter der Lobby auftauchen können.
+- **Finale** (5 Sterne): Sternwarte im 100. Stock. Am Wochenende müssen 40 von 60 Ehrengästen bis 18 Uhr oben sein. Der **Rohbau** zieht dafür 10 leere Etagen auf einmal hoch.
+- **Ratgeber:** nennt die wichtigsten Bremsen und springt zur Stelle.
+- **Leichterer Anfang** nach dem Test von Etappe 3: 200 statt 300 Bewohner für den 2. Stern (danach 400 und 700), und Mieter sind mit 1 und 2 Sternen geduldiger. Vorher schafften Testspieler mit zu wenig Kabinen den 2. Stern oft nie.
 
 ### 5. Feinschliff und Desktop
 Balance, Barrierefreiheit, Desktop-Layout mit Maus und Tastatur.
