@@ -53,7 +53,7 @@ Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
 ### 2. Bis 3 Sterne (gebaut)
 Hotel mit Reinigung, Läden, Restaurant, Rolltreppen, Personallift, Sicherheitsdienst, Lärm, Stress-Ansicht, Finanzübersicht, Sound.
 
-Für den 3. Stern braucht man 600 Bewohner und einen Sicherheitsdienst. Mit dem 2. Stern wird der Bauplatz breiter.
+Für den 3. Stern braucht man 500 Bewohner und einen Sicherheitsdienst. Mit dem 2. Stern wird der Bauplatz breiter.
 
 Nach dem Test von Etappe 1 geändert: Menüs lassen sich nach unten wischen, das Spiel läuft bei jeder Stufe um ein Drittel langsamer. Alle Klänge entstehen aus Code, es gibt keine Tondateien.
 

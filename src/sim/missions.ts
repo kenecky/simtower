@@ -48,10 +48,10 @@ const INTRO: [key: string, goal: number, reward: number][] = [
   ['shops', 1, 80_000],
   ['security', 1, 100_000],
   ['restaurant', 1, 100_000],
-  ['pop', 450, 200_000],
+  ['pop', 400, 200_000],
   ['customers', 80, 120_000],
-  ['calm', 40, 150_000],
-  ['pop', 600, 400_000],
+  ['calm', 30, 150_000],
+  ['pop', 500, 400_000],
 ];
 /** Erster Auftrag nach dem 2. Stern */
 export const STAGE2 = 11;

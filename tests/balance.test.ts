@@ -5,8 +5,8 @@ import { play } from './bot';
 const report = (name: string, r: ReturnType<typeof play>) =>
   console.log([`${name}: 2 Sterne an Tag ${r.twoStars || '–'}`, ...r.log].join('\n'));
 
-test('wer genug Kabinen baut, erreicht 2 und 3 Sterne', () => {
-  const r = play(new Sim(), 60, { perCar: 36, elevators: true });
+test.each([1, 7919, 23757, 31676, 39595, 47514, 55433, 63352])('wer genug Kabinen baut, erreicht 2 und 3 Sterne (%i)', (seed) => {
+  const r = play(new Sim(undefined, seed), 50, { perCar: 36, elevators: true });
   report(`Gut ausgebaut, 3 Sterne an Tag ${r.threeStars}`, r);
   expect(r.twoStars).toBeGreaterThan(6);
   expect(r.threeStars).toBeGreaterThan(r.twoStars + 5);

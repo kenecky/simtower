@@ -54,6 +54,7 @@ export function play(s: Sim, days: number, opt: BotOptions) {
       const full = s.avgStress > 85;
       if (pub === 2 && full && r >= 46) s.build('elevator', 0, 43);
       if (pub === 3 && full && l <= 3) s.build('elevator', 0, 3);
+      if (pub === 4 && full && l <= 0) s.build('elevator', 0, 0);
       if (!s.count('security') && s.state.mission.step > 14) place(s, 'security', 8);
       if (!s.count('cleaning')) place(s, 'cleaning', 6);
       if (s.count('hotel') < 24) for (let i = 0; i < 3; i++) place(s, 'hotel', 6);
@@ -68,6 +69,8 @@ export function play(s: Sim, days: number, opt: BotOptions) {
       const { l, r } = s.state.floors[0];
       if (!s.build('lobby', 0, l - 4)) s.build('lobby', 0, r);
     }
+    // Mit genug Geld senkt er die Miete dort, wo der Stress hoch ist.
+    if (s.state.stars > 1 && s.state.cash > 800_000) for (const u of s.state.units) if (u.type === 'office' && u.rented && s.unitStress(u) > 130) s.setTier(u.id, 1);
     if (s.count('food') * 45 < pop && s.state.cash > 130_000) place(s, 'food');
     for (let i = 0; i < 3 && s.state.cash > 150_000; i++) {
       const vacant = s.state.units.filter((u) => !u.rented && u.type !== 'hotel' && u.type !== 'shop').length;

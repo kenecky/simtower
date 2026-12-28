@@ -94,4 +94,4 @@ export const THEFT_CHANCE = 0.3;
 export const NOISE_RANGE = 3;
 
 export const STAR2_POPULATION = 300;
-export const STAR3_POPULATION = 600;
+export const STAR3_POPULATION = 500;
