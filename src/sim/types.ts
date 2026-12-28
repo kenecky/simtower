@@ -1,6 +1,6 @@
 import type { RoomType } from './config';
 
-export type CauseKind = 'elevator' | 'stairs' | 'noroute';
+export type CauseKind = 'noise' | 'elevator' | 'stairs' | 'noroute';
 export interface Cause { kind: CauseKind; shaft?: number }
 
 export interface Unit {
@@ -24,9 +24,13 @@ export interface Unit {
   guests: number;
   guestsYesterday: number;
   seats: number;
+  /** Hotelzimmer muss gereinigt werden */
+  dirty: boolean;
+  /** Hotel: Zufriedenheit der letzten Gäste als Stresswert */
+  score: number;
 }
 
-export type Goal = number; // Einheit-ID, 0 = nach draußen, -1 = etwas essen
+export type Goal = number; // Einheit-ID, 0 = nach draußen, -1 = Imbiss, -2 = Restaurant, -3 = Laden
 
 export type Leg =
   | { k: 'final' }
@@ -35,7 +39,7 @@ export type Leg =
 
 export interface Person {
   id: number;
-  kind: 'worker' | 'resident' | 'guest';
+  kind: 'worker' | 'resident' | 'guest' | 'hotel' | 'staff';
   /** Zuhause bzw. Arbeitsplatz; 0 bei Gästen */
   unit: number;
   seat: number;
@@ -77,11 +81,13 @@ export interface Shaft {
   q: Record<string, number[]>;
   calls: Call[];
   wait: number;
+  /** nur für Personal */
+  service: boolean;
 }
 
-export interface Stairs { id: number; x: number; f: number }
+export interface Stairs { id: number; x: number; f: number; esc: boolean }
 
-export type LedgerKey = 'rent' | 'sales' | 'food' | 'rewards' | 'build' | 'upkeep';
+export type LedgerKey = 'rent' | 'sales' | 'food' | 'hotel' | 'shops' | 'rewards' | 'build' | 'upkeep' | 'loss';
 export type Ledger = Record<LedgerKey, number>;
 
 export interface MissionState {
@@ -108,7 +114,9 @@ export interface GameState {
   people: Person[];
   ledger: Ledger;
   lastLedger: Ledger | null;
-  totals: { sold: number; guests: number; best: number };
+  /** Abgeschlossene Quartale, neueste zuerst */
+  history: { q: number; run: number; build: number }[];
+  totals: { sold: number; guests: number; best: number; nights: number; customers: number };
   mission: MissionState;
 }
 

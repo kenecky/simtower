@@ -1,6 +1,6 @@
 # Plan: Turm-Aufbauspiel fürs Handy
 
-Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappe 1 ist gebaut und wartet auf den Test am echten Handy.
+Arbeitstitel: „Mein Turm“. Stand: 28.12.2026. Etappe 1 ist am Handy getestet, Etappe 2 ist gebaut und wartet auf den Test.
 
 ## Entscheidungen
 
@@ -50,8 +50,12 @@ Ziel: Der Kern macht schon mit wenigen Räumen Spaß.
 
 **Fertig, wenn:** Man am Handy ohne Erklärung bis 2 Sterne kommt und dabei mindestens einmal ein Aufzugproblem lösen muss.
 
-### 2. Bis 3 Sterne
-Hotel mit Reinigung, Läden, Restaurant, Rolltreppen, Service-Aufzug, Sicherheitsdienst, Lärm, Stress-Ansicht, Finanzübersicht, Sound.
+### 2. Bis 3 Sterne (gebaut)
+Hotel mit Reinigung, Läden, Restaurant, Rolltreppen, Personallift, Sicherheitsdienst, Lärm, Stress-Ansicht, Finanzübersicht, Sound.
+
+Für den 3. Stern braucht man 600 Bewohner und einen Sicherheitsdienst. Mit dem 2. Stern wird der Bauplatz breiter.
+
+Nach dem Test von Etappe 1 geändert: Menüs lassen sich nach unten wischen, das Spiel läuft bei jeder Stufe um ein Drittel langsamer. Alle Klänge entstehen aus Code, es gibt keine Tondateien.
 
 ### 3. Bis 5 Sterne
 Express-Aufzug und Umsteige-Lobbys, Aufzug-Zeitpläne, Kino, Partysaal, Parkhaus, Klinik, Recycling, U-Bahn, VIP-Besuch.

@@ -10,9 +10,12 @@ export interface Hop { k: 'stairs' | 'elevator'; to: number }
 export class Routes {
   private table: (Hop | null)[][] = [];
 
-  constructor(s: GameState) {
+  /** staff: Personal darf auch den Personallift nutzen. */
+  constructor(s: GameState, staff = false) {
     const n = s.floors.length;
-    const stairs = new Set(s.stairs.map((t) => t.f));
+    const stairs = new Map<number, number>();
+    for (const t of s.stairs) stairs.set(t.f, Math.min(stairs.get(t.f) ?? 99, t.esc ? 35 : 60));
+    const shafts = s.shafts.filter((e) => staff || !e.service);
     const K = MAX_STAIRS + 1;
     for (let from = 0; from < n; from++) {
       const dist = new Array(n * K).fill(Infinity);
@@ -34,10 +37,10 @@ export class Routes {
           }
         };
         if (walked < MAX_STAIRS) {
-          if (stairs.has(f) && f + 1 < n) relax(f + 1, walked + 1, 60, 'stairs');
-          if (stairs.has(f - 1)) relax(f - 1, walked + 1, 60, 'stairs');
+          if (stairs.has(f) && f + 1 < n) relax(f + 1, walked + 1, stairs.get(f)!, 'stairs');
+          if (stairs.has(f - 1)) relax(f - 1, walked + 1, stairs.get(f - 1)!, 'stairs');
         }
-        for (const e of s.shafts) {
+        for (const e of shafts) {
           if (f < e.lo || f > e.hi) continue;
           for (let to = e.lo; to <= e.hi; to++) if (to !== f) relax(to, 0, 80 + 6 * Math.abs(to - f), 'elevator');
         }

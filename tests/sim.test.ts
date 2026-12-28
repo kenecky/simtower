@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { clockText, hourOf, isWeekend } from '../src/sim/clock';
-import { CAR_CAPACITY, FOOD_SEATS, MAX_LEAVE_SHARE, START_CASH, TICKS_PER_DAY, type BuildType } from '../src/sim/config';
+import { CAR_CAPACITY, DEFS, MAX_LEAVE_SHARE, START_CASH, TICKS_PER_DAY, type BuildType } from '../src/sim/config';
 import { missionView } from '../src/sim/missions';
 import { Sim } from '../src/sim/sim';
 import { run } from './bot';
@@ -129,7 +129,7 @@ test('Aufträge laufen weiter und zahlen aus', () => {
 function chaos(s: Sim, seed: number, steps: number, check: boolean) {
   let r = seed;
   const rnd = (n: number) => (r = (r * 48271) % 2147483647) % n;
-  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo'];
+  const types: BuildType[] = ['office', 'condo', 'food', 'stairs', 'elevator', 'lobby', 'office', 'condo', 'hotel', 'hotel', 'shop', 'restaurant', 'cleaning', 'security', 'escalator', 'service'];
   for (let i = 0; i < steps; i++) {
     s.state.cash = Math.max(s.state.cash, 2_000_000);
     for (let k = 0; k < 4; k++) s.build(types[rnd(types.length)], rnd(9), rnd(48));
@@ -161,10 +161,11 @@ function chaos(s: Sim, seed: number, steps: number, check: boolean) {
       expect(Number.isFinite(p.x + p.avg)).toBe(true);
     }
     for (const u of s.state.units) {
-      if (u.type !== 'food') continue;
+      const seats = DEFS[u.type].seats;
+      if (!seats) continue;
       const on = s.state.people.filter((p) => p.goal === u.id && p.st !== 'out').length;
       expect(u.seats).toBe(on);
-      expect(u.seats).toBeLessThanOrEqual(FOOD_SEATS);
+      expect(u.seats).toBeLessThanOrEqual(seats);
     }
   }
 }
@@ -172,9 +173,15 @@ function chaos(s: Sim, seed: number, steps: number, check: boolean) {
 test.each([11, 222, 3333, 44444])('bleibt bei wildem Umbau gesund (%i)', (seed) => {
   chaos(new Sim(undefined, seed), seed, 160, true);
 });
+test.each([12, 223, 3334, 44445])('auch mit allen Räumen ab 2 Sternen (%i)', (seed) => {
+  const s = new Sim(undefined, seed);
+  s.state.stars = 2;
+  chaos(s, seed, 160, true);
+});
 
 test('gleicher Start ergibt gleiches Ergebnis, auch nach dem Laden', () => {
   const a = new Sim(undefined, 5);
+  a.state.stars = 2;
   chaos(a, 5, 60, false);
   const b = copy(a);
   chaos(a, 9, 40, false);
@@ -194,4 +201,101 @@ test('an einem schlechten Tag zieht nie der halbe Turm aus', () => {
   run(s, TICKS_PER_DAY - (s.state.tick % TICKS_PER_DAY));
   expect(before).toBeGreaterThan(8);
   expect(s.count('office', true)).toBe(before - Math.round(before * MAX_LEAVE_SHARE));
+});
+
+describe('Etappe 2', () => {
+  const tower = () => {
+    const s = new Sim(undefined, 3);
+    s.state.stars = 2;
+    s.state.cash = 5_000_000;
+    s.build('stairs', 0, 20);
+    return s;
+  };
+  test('neue Räume gibt es erst ab 2 Sternen', () => {
+    const s = new Sim();
+    expect(s.check('hotel', 1, 10).reason).toBe('Gibt es ab 2 Sternen');
+    expect(tower().check('hotel', 1, 10).ok).toBe(true);
+  });
+  test('Hotelgäste zahlen morgens, danach ist das Zimmer schmutzig, bis jemand putzt', () => {
+    const s = tower();
+    for (let i = 0; i < 4; i++) s.setTier(s.build('hotel', 1, 26 + i * 4)!, 0);
+    run(s, TICKS_PER_DAY + 700);
+    const nights = s.state.totals.nights;
+    expect(nights).toBeGreaterThan(0);
+    expect(s.state.ledger.hotel).toBe(nights * 2_000);
+    expect(s.state.units.filter((u) => u.dirty).length).toBe(nights);
+    s.build('cleaning', 1, 10);
+    run(s, 800);
+    expect(s.state.units.some((u) => u.dirty)).toBe(false);
+  });
+  test('den Personalaufzug nutzt nur die Reinigung', () => {
+    const s = new Sim(undefined, 3);
+    s.state.stars = 2;
+    s.state.cash = 5_000_000;
+    s.build('service', 0, 20);
+    expect(s.reachable(1)).toBe(false);
+    s.build('cleaning', 1, 10);
+    expect(s.staffReachable(1)).toBe(true);
+    run(s, 900);
+    expect(s.state.people.filter((p) => p.kind === 'staff' && p.st === 'in').length).toBe(3);
+  });
+  test('Lärm stört Wohnungen neben einem Imbiss, aber erst ab 2 Sternen', () => {
+    const s = tower();
+    const id = s.build('condo', 1, 10)!;
+    expect(s.check('food', 1, 26).warn).toBeUndefined();
+    expect(s.check('food', 1, 2).ok).toBe(false);
+    s.build('food', 1, 24);
+    expect(s.unitNoise(s.unit(id)!).v).toBe(0);
+    expect(s.check('condo', 1, 32).warn).toContain('Imbiss');
+    const loud = s.build('condo', 1, 32)!;
+    expect(s.unitNoise(s.unit(loud)!).v).toBe(25);
+    s.state.stars = 1;
+    expect(s.unitNoise(s.unit(loud)!).v).toBe(0);
+  });
+  test('ein Laden ohne genug Kunden gibt auf', () => {
+    const s = tower();
+    const id = s.build('shop', 1, 10)!;
+    run(s, 900);
+    s.unit(id)!.rented = true;
+    let left = false;
+    for (let d = 0; d < 4; d++) {
+      s.unit(id)!.guests = 0;
+      if (d) s.unit(id)!.tier = 3;
+      run(s, TICKS_PER_DAY - (s.state.tick % TICKS_PER_DAY) - 1);
+      s.unit(id)!.guests = 0;
+      s.tick();
+      left ||= !s.unit(id)!.rented;
+    }
+    expect(left).toBe(true);
+  });
+  test('Sicherheit verhindert Diebstahl', () => {
+    for (const guard of [false, true]) {
+      const s = tower();
+      s.build('office', 1, 10);
+      if (guard) s.build('security', 1, 26);
+      let loss = 0;
+      for (let d = 0; d < 24; d++) { run(s, TICKS_PER_DAY); loss += s.state.ledger.loss; }
+      expect(loss < 0).toBe(!guard);
+    }
+  });
+  test('Spielstände aus Etappe 1 laufen weiter', () => {
+    const s = new Sim(undefined, 7);
+    s.build('stairs', 0, 20);
+    s.build('office', 1, 10);
+    run(s, 900);
+    const old = JSON.parse(JSON.stringify(s.state));
+    delete old.history;
+    for (const k of ['hotel', 'shops', 'loss']) delete old.ledger[k];
+    delete old.totals.nights;
+    delete old.totals.customers;
+    for (const u of old.units) { delete u.dirty; delete u.score; }
+    for (const t of old.stairs) delete t.esc;
+    old.stars = 2;
+    const n = new Sim(old);
+    expect(n.upgraded).toBe(true);
+    expect(missionView(n).title).toContain('Hotelzimmer');
+    run(n, TICKS_PER_DAY * 4);
+    expect(Number.isFinite(n.state.cash)).toBe(true);
+    expect(n.state.history.length).toBe(1);
+  });
 });

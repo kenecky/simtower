@@ -39,6 +39,7 @@ async function start(restored?: GameState | null) {
   const ui = new UI(host, document.getElementById('ui')!);
   bindInput(view.app.canvas, view, ui, () => sim);
   if (!saved) { view.cam.y = -60; ui.welcome(); }
+  if (sim.upgraded && sim.state.stars > 1) ui.news();
   ui.render(true);
 
   let owed = 0;
